@@ -2,21 +2,27 @@
 from conftest import auth
 
 
+_TITLES = {}  # cid -> 课程标题（建课同名判重后每门课标题唯一，PUT 时回填原标题）
+
+
 def _mk_course(client, teacher_token, admin_token, n=3):
+    import uuid
     tid = client.get("/api/admin/teachers", headers=auth(admin_token)).json()[0]["id"]
-    body = {"title": "章节保护测试课", "category": "理论", "level": "入门",
+    title = f"章节保护测试课-{uuid.uuid4().hex[:6]}"
+    body = {"title": title, "category": "理论", "level": "入门",
             "is_free": True, "price": 0, "teacher_id": tid,
             "chapters": [{"title": f"第{i+1}章", "sort": i + 1, "duration_minutes": 30}
                          for i in range(n)]}
     r = client.post("/api/courses", headers=auth(teacher_token), json=body)
     assert r.status_code == 200, r.text
     cid = r.json()["id"]
+    _TITLES[cid] = title
     detail = client.get(f"/api/courses/{cid}", headers=auth(teacher_token)).json()
     return cid, tid, detail["chapters"]
 
 
 def _put(client, token, cid, tid, chapters, **kw):
-    body = {"title": "章节保护测试课", "category": "理论", "level": "入门",
+    body = {"title": _TITLES[cid], "category": "理论", "level": "入门",
             "is_free": True, "price": 0, "teacher_id": tid, "chapters": chapters}
     body.update(kw)
     return client.put(f"/api/courses/{cid}", headers=auth(token), json=body)

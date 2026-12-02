@@ -17,6 +17,7 @@ def test_duplicate_create_rejected(client, admin_token, teacher_token):
     tb = {"name": "陈志远", "title": "教授", "org": "x", "bio": "y"}
     assert client.post("/api/admin/teachers", headers=auth(admin_token), json=tb).status_code == 400
     # 职位：同公司同名 → 400
-    jb = {"title": "后端开发工程师", "company_name": "云启科技", "company_intro": "x",
-          "category": "后端开发", "city": "深圳", "salary": "x", "duties": "x", "requirements": "x"}
+    jb = {"title": "Python后端开发实习生", "company_name": "广州云启科技有限公司",
+          "company_intro": "x", "category": "后端开发", "city": "广州", "salary": "x",
+          "duties": "x", "requirements": "x"}
     assert client.post("/api/jobs", headers=auth(admin_token), json=jb).status_code == 400
