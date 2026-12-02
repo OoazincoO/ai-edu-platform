@@ -106,7 +106,10 @@ class ChapterIn(BaseModel):
     """章节新建/编辑请求：嵌套在 CourseIn.chapters 中随课程一并提交。
 
     duration_minutes 约束（审计#30）：此前可为负数，接口直调能写脏值。
+    id（审计#5）：编辑时回传已有章节 id，后端据此原地更新保留 id，
+    避免整表替换让学生学习记录的 last_chapter_id 全部悬空；新建章节不传。
     """
+    id: Optional[int] = None
     title: str
     sort: int = 1
     duration_minutes: int = Field(default=0, ge=0, le=600)
@@ -136,6 +139,9 @@ class CourseIn(BaseModel):
     intro: Optional[str] = None
     teacher_id: int
     chapters: List[ChapterIn] = []
+    # 章节大幅缩减保护（审计#5）：编辑后章节数不足原来一半时，后端默认拒绝，
+    # 前端二次确认后带 confirm_shrink=true 重提才放行，防一次误操作清掉目录
+    confirm_shrink: bool = False
 
 
 class CourseOut(BaseModel):

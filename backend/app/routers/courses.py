@@ -247,22 +247,57 @@ def create_course(body: CourseIn, db: Session = Depends(get_db),
 @router.put("/{course_id}")
 def update_course(course_id: int, body: CourseIn, db: Session = Depends(get_db),
                   _: User = Depends(teacher_or_admin)):
-    """修改课程基本信息；传了 chapters 时整表替换章节目录。
+    """修改课程基本信息；显式传了 chapters 时按全量目录更新（审计#5 重做）。
 
     权限：teacher 或 admin。免费课价格同样强制归零。
-    章节替换策略：先删旧章节再按请求体重建（请求体不带 chapters 时不动目录）。
-    返回：更新后的 CourseOut；课程不存在返回 404。
+    章节更新策略（原「整表替换」已废弃，它会让章节 id 全变、学生续学定位悬空）：
+    - 请求体没带 chapters 字段 → 完全不动目录；
+    - 带了 chapters → 视为期望的全量目录：带 id 的章节原地更新（id 保留），
+      无 id 的新建，不在列表里的旧章节才删除；
+    - 缩减保护：新目录不足旧目录一半且未带 confirm_shrink → 400 拒绝，
+      防止「编辑时没回填、随手保存」把整门课目录静默清空；
+    - 删除章节后，学习记录里指向已删章节的 last_chapter_id 一律置空修正。
+    返回：更新后的 CourseOut；课程不存在 404，讲师不存在 400。
     """
     c = get_course_or_404(db, course_id)
+    if not db.get(Teacher, body.teacher_id):
+        raise HTTPException(status_code=400, detail="讲师不存在")
     for f in ("title", "category", "tech_system", "direction", "level",
               "is_free", "cover_url", "intro", "teacher_id"):
         setattr(c, f, getattr(body, f))
     c.price = 0 if body.is_free else body.price
-    if body.chapters:
-        db.query(CourseChapter).filter(CourseChapter.course_id == c.id).delete()
+    if "chapters" in body.model_fields_set:
+        old_chapters = list(c.chapters)
+        # 缩减保护：先于任何写操作判断，拒绝时整单不落库
+        if (len(old_chapters) >= 2 and len(body.chapters) < len(old_chapters) / 2
+                and not body.confirm_shrink):
+            raise HTTPException(
+                status_code=400,
+                detail=f"章节将从 {len(old_chapters)} 章减少到 {len(body.chapters)} 章"
+                       "（超过一半），已拒绝保存；如确需删除请确认后重试")
+        existing = {ch.id: ch for ch in old_chapters}
+        keep_ids = set()
         for ch in body.chapters:
-            db.add(CourseChapter(course_id=c.id, title=ch.title, sort=ch.sort,
-                                 duration_minutes=ch.duration_minutes))
+            if ch.id and ch.id in existing:
+                obj = existing[ch.id]
+                obj.title, obj.sort, obj.duration_minutes = (
+                    ch.title, ch.sort, ch.duration_minutes)
+                keep_ids.add(ch.id)
+            else:
+                db.add(CourseChapter(course_id=c.id, title=ch.title, sort=ch.sort,
+                                     duration_minutes=ch.duration_minutes))
+        for oid, obj in existing.items():
+            if oid not in keep_ids:
+                db.delete(obj)
+        db.flush()
+        # 修正悬空定位：last_chapter_id 指向已删章节的学习记录置空
+        valid_ids = {ch.id for ch in db.query(CourseChapter)
+                     .filter(CourseChapter.course_id == c.id).all()}
+        for rec in (db.query(LearnRecord)
+                    .filter(LearnRecord.course_id == c.id,
+                            LearnRecord.last_chapter_id.isnot(None)).all()):
+            if rec.last_chapter_id not in valid_ids:
+                rec.last_chapter_id = None
     db.commit()
     db.refresh(c)
     return course_out(c)

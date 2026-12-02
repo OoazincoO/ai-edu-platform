@@ -166,7 +166,9 @@
           <div class="chapters">
             <div v-for="(ch, i) in courseForm.chapters" :key="i" class="ch-row">
               <el-input v-model="ch.title" placeholder="章节标题" />
-              <el-input-number v-model="ch.duration_minutes" :min="0" controls-position="right" placeholder="分钟" />
+              <el-input-number v-model="ch.duration_minutes" :min="0" :max="600" controls-position="right" placeholder="分钟" />
+              <el-button link :disabled="i === 0" @click="moveChapter(i, -1)">上移</el-button>
+              <el-button link :disabled="i === courseForm.chapters.length - 1" @click="moveChapter(i, 1)">下移</el-button>
               <el-button type="danger" link @click="courseForm.chapters.splice(i, 1)">删除</el-button>
             </div>
             <el-button link type="primary" @click="courseForm.chapters.push({ title: '', sort: courseForm.chapters.length + 1, duration_minutes: 0 })">+ 添加章节</el-button>
@@ -282,21 +284,46 @@ async function loadUsers() {
 const courseVisible = ref(false)
 const courseForm = reactive({ id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', is_free: true, price: 0, intro: '', teacher_id: null, chapters: [] })
 
-// 打开课程弹窗：传入行数据则回填为编辑（章节不回填、置空），不传则初始化新建表单并默认选第一位讲师、预置一个空章节
-function openCourse(row) {
-  Object.assign(courseForm, row
-    ? { id: row.id, title: row.title, category: row.category, tech_system: row.tech_system || '', direction: row.direction || '', level: row.level || '入门', is_free: row.is_free, price: row.price, intro: row.intro || '', teacher_id: row.teacher_id, chapters: [] }
-    : { id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', is_free: true, price: 0, intro: '', teacher_id: teachers.value[0]?.id || null, chapters: [{ title: '', sort: 1, duration_minutes: 0 }] })
+// 打开课程弹窗：编辑时先拉课程详情回填已有章节（含 id，保存时后端原地更新保留 id，审计#5），不传则初始化新建表单
+async function openCourse(row) {
+  if (row) {
+    const detail = await courseApi.detail(row.id)
+    Object.assign(courseForm, {
+      id: row.id, title: row.title, category: row.category, tech_system: row.tech_system || '', direction: row.direction || '', level: row.level || '入门', is_free: row.is_free, price: row.price, intro: row.intro || '', teacher_id: row.teacher_id,
+      chapters: (detail.chapters || []).map((ch) => ({ id: ch.id, title: ch.title, sort: ch.sort, duration_minutes: ch.duration_minutes }))
+    })
+  } else {
+    Object.assign(courseForm, { id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', is_free: true, price: 0, intro: '', teacher_id: teachers.value[0]?.id || null, chapters: [{ title: '', sort: 1, duration_minutes: 0 }] })
+  }
   courseVisible.value = true
 }
 
-// 保存课程：校验标题与讲师必填，过滤无标题章节并重排序号后，按有无 id 走更新或新建，成功后刷新列表
+// 章节上下移（审计#21）：保存时按行序重排 sort，移动行即调整顺序
+function moveChapter(i, delta) {
+  const j = i + delta
+  if (j < 0 || j >= courseForm.chapters.length) return
+  const arr = courseForm.chapters
+  ;[arr[i], arr[j]] = [arr[j], arr[i]]
+}
+
+// 保存课程：校验标题与讲师必填，过滤无标题章节并重排序号后提交；
+// 后端若因「章节减少超过一半」拒绝（审计#5 缩减保护），二次确认后带 confirm_shrink 重提
 async function saveCourse() {
   if (!courseForm.title || !courseForm.teacher_id) return ElMessage.warning('标题和讲师必填')
   const payload = { ...courseForm, chapters: courseForm.chapters.filter((c) => c.title).map((c, i) => ({ ...c, sort: i + 1 })) }
   delete payload.id
-  if (courseForm.id) await courseApi.update(courseForm.id, payload)
-  else await courseApi.create(payload)
+  try {
+    if (courseForm.id) await courseApi.update(courseForm.id, payload)
+    else await courseApi.create(payload)
+  } catch (e) {
+    const detail = e?.response?.data?.detail || ''
+    if (courseForm.id && typeof detail === 'string' && detail.includes('章节将从')) {
+      await ElMessageBox.confirm(detail + '。确认要这样保存吗？', '章节大幅减少确认', { type: 'warning' })
+      await courseApi.update(courseForm.id, { ...payload, confirm_shrink: true })
+    } else {
+      throw e
+    }
+  }
   ElMessage.success('已保存')
   courseVisible.value = false
   loadCourses()
@@ -445,7 +472,7 @@ onMounted(() => {
 <style scoped>
 .mb { margin-bottom: 12px; }
 .user-filter { display: flex; gap: 10px; flex-wrap: wrap; }
-.chapters { width: 100%; }
+.chapters { width: 100%; max-height: 260px; overflow-y: auto; padding-right: 4px; }
 .ch-row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
 .ch-row .el-input { flex: 1; }
 </style>
