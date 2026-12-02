@@ -416,6 +416,8 @@ def pay_order(order_id: int, user: User = Depends(get_current_user),
         course = db.get(Course, order.course_id)
         if course:
             course.learner_count += 1
+    elif rec.status == "已冻结":
+        rec.status = "学习中"  # 曾被退款冻结的记录，重新支付后解冻（审计#10）
     db.commit()
     return {"msg": "支付成功，已开始学习"}
 

@@ -5,13 +5,15 @@
 课程上下架、课程订单管理（按状态筛选与改状态）、职位上下架、
 职位申请审核（通过/拒绝/待定）。
 """
+from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Course, CourseOrder, Job, JobApplication, Teacher, User
+from ..models import (Course, CourseOrder, Job, JobApplication, LearnRecord,
+                    Teacher, User)
 from ..schemas import (ApplicationOut, OrderOut, OrderStatusIn,
                        ResetPasswordIn, ReviewIn, ShelfIn, TeacherIn,
                        TeacherOut, UserAdminIn, UserOut)
@@ -203,23 +205,62 @@ def list_orders(status: Optional[str] = None, db: Session = Depends(get_db),
     return out
 
 
+# 订单合法流转表（审计#10）：终态（已取消/已退款）不可再流转，
+# 待支付不能直跳已退款——此前自由下拉改状态导致「退款了照样学、付了钱没课」
+_ORDER_TRANSITIONS = {
+    "待支付": {"已支付", "已取消"},
+    "已支付": {"已退款"},
+    "已取消": set(),
+    "已退款": set(),
+}
+
+
 # 接口：PUT /api/admin/orders/{order_id} —— 仅管理员
 @router.put("/orders/{order_id}", response_model=OrderOut)
 def update_order(order_id: int, body: OrderStatusIn, db: Session = Depends(get_db),
                  _: User = Depends(admin_only)):
-    """管理员修改订单状态（如人工确认退款、取消订单）。
+    """管理员修改订单状态，并联动学习记录（审计#10）。
 
     权限：仅管理员。参数：body 为 OrderStatusIn。
-    状态白名单：待支付/已支付/已取消/已退款，不在名单内返回 400；
-    订单不存在返回 404。返回：更新后的 OrderOut（含课程标题）。
-    注意：此处只改状态字段，不联动学习记录的创建/撤销。
+    流转规则：按 _ORDER_TRANSITIONS 白名单校验，非法流转 400；
+    改为同一状态视为无操作直接返回。
+    联动：→已支付时补建学习记录（或解冻已冻结记录）并补 paid_at；
+    已支付→已退款时把学习记录冻结（进度保留、不可继续学习/评论），
+    课程在学人数同步回退。此前只改状态字段，两套账完全脱节。
+    返回：更新后的 OrderOut（含课程标题）；订单不存在 404。
     """
     o = db.get(CourseOrder, order_id)
     if not o:
         raise HTTPException(status_code=404, detail="订单不存在")
-    if body.status not in ("待支付", "已支付", "已取消", "已退款"):
+    if body.status not in _ORDER_TRANSITIONS:
         raise HTTPException(status_code=400, detail="订单状态不合法")
+    if body.status == o.status:
+        x = OrderOut.model_validate(o)
+        x.course_title = o.course.title if o.course else None
+        return x
+    if body.status not in _ORDER_TRANSITIONS[o.status]:
+        raise HTTPException(
+            status_code=400,
+            detail=f"订单状态不能从「{o.status}」直接变为「{body.status}」")
+    old = o.status
     o.status = body.status
+    rec = db.query(LearnRecord).filter(
+        LearnRecord.user_id == o.user_id,
+        LearnRecord.course_id == o.course_id).first()
+    course = db.get(Course, o.course_id)
+    if body.status == "已支付":
+        o.paid_at = o.paid_at or datetime.now()
+        if not rec:
+            db.add(LearnRecord(user_id=o.user_id, course_id=o.course_id))
+            if course:
+                course.learner_count += 1
+        elif rec.status == "已冻结":
+            rec.status = "学习中"  # 重新支付成功，解冻原有进度
+    elif body.status == "已退款" and old == "已支付":
+        if rec and rec.status != "已冻结":
+            rec.status = "已冻结"
+            if course:
+                course.learner_count = max(0, course.learner_count - 1)
     db.commit()
     db.refresh(o)
     x = OrderOut.model_validate(o)

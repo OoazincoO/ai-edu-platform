@@ -100,7 +100,7 @@
             <el-table-column label="状态" width="170">
               <template #default="{ row }">
                 <el-select :model-value="row.status" size="small" style="width:110px" @change="(v) => changeOrderStatus(row, v)">
-                  <el-option v-for="s in ['待支付', '已支付', '已取消', '已退款']" :key="s" :label="s" :value="s" />
+                  <el-option v-for="s in orderOptions(row)" :key="s" :label="s" :value="s" />
                 </el-select>
               </template>
             </el-table-column>
@@ -434,7 +434,11 @@ async function saveReview() {
 }
 
 // ---- 订单 / 用户 ----
-// 修改订单状态，成功后刷新订单列表
+// 订单状态下拉只给合法下一步（与后端流转表一致，审计#10）：终态只剩自身
+const ORDER_NEXT = { 待支付: ['已支付', '已取消'], 已支付: ['已退款'], 已取消: [], 已退款: [] }
+function orderOptions(row) { return [row.status, ...(ORDER_NEXT[row.status] || [])] }
+
+// 修改订单状态（后端同步联动学习记录：退款冻结、支付补建），成功后刷新订单列表
 async function changeOrderStatus(row, status) {
   await adminApi.updateOrder(row.id, status)
   ElMessage.success('订单状态已更新')
