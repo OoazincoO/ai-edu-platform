@@ -17,9 +17,10 @@
             <el-table-column label="状态" width="80">
               <template #default="{ row }"><el-tag :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '上架' : '下架' }}</el-tag></template>
             </el-table-column>
-            <el-table-column label="操作" width="240">
+            <el-table-column label="操作" width="300">
               <template #default="{ row }">
                 <el-button size="small" @click="openCourse(row)">编辑</el-button>
+                <el-button size="small" @click="openLearners(row)">学员</el-button>
                 <el-button size="small" :type="row.status === 1 ? 'warning' : 'success'" @click="shelfCourse(row)">
                   {{ row.status === 1 ? '下架' : '上架' }}
                 </el-button>
@@ -179,6 +180,19 @@
         <el-button @click="courseVisible = false">取消</el-button>
         <el-button type="primary" @click="saveCourse">保存</el-button>
       </template>
+    </el-dialog>
+
+    <!-- 学员名单弹窗（审计#19） -->
+    <el-dialog v-model="learnersVisible" :title="`学员名单 · ${learnersCourse?.title || ''}`" width="min(680px, 94vw)">
+      <el-empty v-if="learners.length === 0" description="暂无学员选课" :image-size="56" />
+      <el-table v-else :data="learners" stripe style="width:100%">
+        <el-table-column prop="nickname" label="学员" min-width="120" />
+        <el-table-column prop="username" label="账号" min-width="110" />
+        <el-table-column label="进度" width="90"><template #default="{ row }">{{ Math.round(row.progress) }}%</template></el-table-column>
+        <el-table-column prop="study_minutes" label="时长(分钟)" width="100" />
+        <el-table-column prop="status" label="状态" width="90" />
+        <el-table-column label="最近学习" min-width="140"><template #default="{ row }">{{ fmtTime(row.updated_at) }}</template></el-table-column>
+      </el-table>
     </el-dialog>
 
     <!-- 讲师编辑弹窗 -->
@@ -342,6 +356,23 @@ async function removeCourse(row) {
   await courseApi.remove(row.id)
   ElMessage.success('已删除')
   loadCourses()
+}
+
+// ---- 学员名单（审计#19） ----
+// 学员弹窗显隐、当前查看的课程与学员列表
+const learnersVisible = ref(false)
+const learnersCourse = ref(null)
+const learners = ref([])
+
+// 把后端时间字符串格式化为「年-月-日 时:分」展示
+function fmtTime(t) { return t ? String(t).replace('T', ' ').slice(0, 16) : '' }
+
+// 打开学员名单：拉该课程学员（教师限本人课程，后端做归属校验）
+async function openLearners(row) {
+  learnersCourse.value = row
+  const res = await courseApi.learners(row.id)
+  learners.value = res.items || []
+  learnersVisible.value = true
 }
 
 // ---- 讲师 ----

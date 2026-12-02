@@ -25,6 +25,7 @@ export const courseApi = {
   updateProgress: (id, data) => http.put(`/courses/${id}/progress`, data),
   completeChapter: (id, chapterId) => http.post(`/courses/${id}/chapters/${chapterId}/complete`),
   comment: (id, data) => http.post(`/courses/${id}/comments`, data),
+  learners: (id) => http.get(`/courses/${id}/learners`),
   myLearning: () => http.get('/courses/my/learning'),
   myOrders: () => http.get('/courses/my/orders'),
   myFavorites: () => http.get('/courses/my/favorites')

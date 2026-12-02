@@ -49,6 +49,29 @@ def get_course_or_404(db: Session, course_id: int) -> Course:
     return c
 
 
+def my_teacher_profile(db: Session, user: User) -> Optional[Teacher]:
+    """辅助函数：取登录账号绑定的讲师档案（Teacher.user_id 关联），未绑定返回 None。
+
+    教师的课程归属都以讲师档案 id 为准（Course.teacher_id 指向讲师表），
+    学员名单、归属校验等教师数据范围逻辑共用此函数定位「我名下的课」。
+    """
+    if user.role != "teacher":
+        return None
+    return db.query(Teacher).filter(Teacher.user_id == user.id).first()
+
+
+def assert_course_owner(db: Session, user: User, course: Course):
+    """教师归属校验：teacher 只能操作自己名下课程，非本人课程 403（审计#20）。
+
+    admin 不受限。教师账号未绑定讲师档案时一律视为无归属、拒绝。
+    """
+    if user.role != "teacher":
+        return
+    profile = my_teacher_profile(db, user)
+    if not profile or course.teacher_id != profile.id:
+        raise HTTPException(status_code=403, detail="只能操作自己名下的课程")
+
+
 @router.get("", response_model=dict)
 def list_courses(
     category: Optional[str] = None,
@@ -219,6 +242,36 @@ def course_detail(course_id: int, db: Session = Depends(get_db),
     else:
         result["completed_chapter_ids"] = []
     return result
+
+
+# 接口：GET /api/courses/{course_id}/learners —— teacher（限本人课程）或 admin
+@router.get("/{course_id}/learners")
+def course_learners(course_id: int, user: User = Depends(teacher_or_admin),
+                    db: Session = Depends(get_db)):
+    """课程学员名单（审计#19，此前全站没有此接口，教师看不到谁选了自己的课）。
+
+    权限：teacher 或 admin；teacher 只能看自己名下课程（归属校验复用
+    assert_course_owner），admin 不限。
+    返回：{"course_id", "course_title", "total", "items"}，items 含学员
+    昵称/账号/进度/学习时长/状态/最近学习时间，按最近学习倒序。
+    """
+    c = get_course_or_404(db, course_id)
+    assert_course_owner(db, user, c)
+    recs = (db.query(LearnRecord).filter(LearnRecord.course_id == course_id)
+            .order_by(LearnRecord.updated_at.desc()).all())
+    items = []
+    for r in recs:
+        stu = db.get(User, r.user_id)
+        items.append({
+            "user_id": r.user_id,
+            "username": stu.username if stu else None,
+            "nickname": (stu.nickname or stu.username) if stu else None,
+            "progress": r.progress, "study_minutes": r.study_minutes,
+            "status": r.status, "last_chapter_id": r.last_chapter_id,
+            "updated_at": r.updated_at,
+        })
+    return {"course_id": course_id, "course_title": c.title,
+            "total": len(items), "items": items}
 
 
 # 接口：POST /api/courses —— teacher 或 admin
