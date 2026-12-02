@@ -43,6 +43,7 @@ class User(Base):
     phone = Column(String(30))  # 手机号
     email = Column(String(100))  # 邮箱
     status = Column(Integer, default=1)  # 账号状态：1 启用 / 0 禁用
+    token_version = Column(Integer, default=0, nullable=False)  # 令牌版本号：改密/重置时 +1，旧 JWT 立即失效（审计#1）
     created_at = Column(DateTime, default=now)  # 注册时间
 
 

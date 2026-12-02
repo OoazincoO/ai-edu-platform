@@ -111,5 +111,7 @@ def change_password(body: PasswordIn, user: User = Depends(get_current_user),
     if not verify_password(body.old_password, user.password_hash):
         raise HTTPException(status_code=400, detail="原密码错误")
     user.password_hash = hash_password(body.new_password)
+    # 令牌版本 +1：改密前签发的全部旧令牌立即失效（审计#1）
+    user.token_version = (user.token_version or 0) + 1
     db.commit()
     return {"msg": "密码已修改"}

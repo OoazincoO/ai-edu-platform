@@ -1,0 +1,30 @@
+"""轻量结构补列迁移：给旧库补上后续迭代新增的列。
+
+create_all 只建不存在的表、不会给已存在的表加列；演示库（edu.db）
+是早期版本建的，新增字段靠这里在启动时用 ALTER TABLE 补齐。
+仅针对 SQLite 的演示/开发场景：逐列检查、缺失才加，并回填默认值。
+"""
+import sqlalchemy as sa
+
+from .database import engine
+
+# (表名, 列名, SQLite 列定义, 回填 SQL 或 None)
+_ADDS = [
+    ("edu_user", "token_version", "INTEGER NOT NULL DEFAULT 0", None),
+]
+
+
+def ensure_schema():
+    """启动时调用：补齐 _ADDS 中缺失的列，已存在则跳过（幂等）。"""
+    insp = sa.inspect(engine)
+    tables = set(insp.get_table_names())
+    with engine.begin() as conn:
+        for table, column, ddl, backfill in _ADDS:
+            if table not in tables:
+                continue
+            cols = {c["name"] for c in insp.get_columns(table)}
+            if column in cols:
+                continue
+            conn.execute(sa.text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+            if backfill:
+                conn.execute(sa.text(backfill))

@@ -155,6 +155,8 @@ def reset_password(user_id: int, body: ResetPasswordIn,
     if not u:
         raise HTTPException(status_code=404, detail="用户不存在")
     u.password_hash = hash_password(body.new_password)
+    # 令牌版本 +1：重置后该用户此前签发的令牌全部失效（审计#1）
+    u.token_version = (u.token_version or 0) + 1
     db.commit()
     return {"msg": "密码已重置"}
 

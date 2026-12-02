@@ -9,6 +9,7 @@ student 三种角色，AI 功能经 llm_client 调用大模型、失败时回退
 from fastapi import FastAPI
 
 from .database import Base, SessionLocal, engine
+from .migrate import ensure_schema
 from .routers import admin, ai, auth, community, courses, jobs, notifications
 from .seed import seed
 
@@ -28,6 +29,7 @@ def on_startup():
     这里手动开一个会话给 seed 用，用完在 finally 中关闭，避免泄漏。
     """
     Base.metadata.create_all(bind=engine)
+    ensure_schema()  # 给旧库补齐后续迭代新增的列（create_all 不会给已有表加列）
     db = SessionLocal()
     try:
         seed(db)

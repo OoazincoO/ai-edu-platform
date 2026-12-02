@@ -68,9 +68,17 @@ def create_token(user: User) -> str:
         "sub": str(user.id),
         "username": user.username,
         "role": user.role,
+        # 令牌版本号（审计#1）：改密/重置密码时用户行 token_version +1，
+        # 此前签发的令牌因 tv 不匹配被 get_current_user 拒绝，立即失效
+        "tv": user.token_version or 0,
         "exp": datetime.utcnow() + timedelta(minutes=JWT_EXPIRE_MINUTES),
     }
     return jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
+
+def _token_version_ok(payload: dict, user: User) -> bool:
+    """校验令牌载荷里的 tv 与用户当前 token_version 是否一致。"""
+    return int(payload.get("tv") or 0) == int(user.token_version or 0)
 
 
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
@@ -88,6 +96,9 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
     if not user or user.status != 1:
         raise HTTPException(status_code=401, detail="账号不存在或已禁用")
+    # 令牌版本不一致 = 密码已被修改/重置过，这张旧令牌作废（审计#1）
+    if not _token_version_ok(payload, user):
+        raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
     return user
 
 
@@ -99,7 +110,9 @@ def get_optional_user(token: Optional[str] = Depends(oauth2_optional),
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
         user = db.get(User, int(payload["sub"]))
-        return user if user and user.status == 1 else None
+        if not user or user.status != 1 or not _token_version_ok(payload, user):
+            return None
+        return user
     except Exception:
         return None
 
