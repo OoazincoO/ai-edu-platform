@@ -103,10 +103,13 @@ class TeacherOut(TeacherIn):
 
 # ---- 课程 ----
 class ChapterIn(BaseModel):
-    """章节新建/编辑请求：嵌套在 CourseIn.chapters 中随课程一并提交。"""
+    """章节新建/编辑请求：嵌套在 CourseIn.chapters 中随课程一并提交。
+
+    duration_minutes 约束（审计#30）：此前可为负数，接口直调能写脏值。
+    """
     title: str
     sort: int = 1
-    duration_minutes: int = 0
+    duration_minutes: int = Field(default=0, ge=0, le=600)
 
 
 class ChapterOut(ChapterIn):
@@ -117,14 +120,18 @@ class ChapterOut(ChapterIn):
 
 
 class CourseIn(BaseModel):
-    """课程新建/编辑请求：teacher_id 必填，chapters 可随课程一并提交章节列表（默认空列表）。"""
+    """课程新建/编辑请求：teacher_id 必填，chapters 可随课程一并提交章节列表（默认空列表）。
+
+    校验（审计#11/#30）：price 不得为负（此前 -100 元课程可建可下单可支付）；
+    category/level 走枚举校验，不再靠前端下拉自觉，接口直调写「瞎写等级」会被拒。
+    """
     title: str
-    category: str  # 理论/实训/认证
+    category: str = Field(pattern="^(理论|实训|认证)$")  # 理论/实训/认证
     tech_system: Optional[str] = None
     direction: Optional[str] = None
-    level: str = "入门"
+    level: str = Field(default="入门", pattern="^(入门|进阶|高级)$")
     is_free: bool = True
-    price: float = 0
+    price: float = Field(default=0, ge=0)
     cover_url: Optional[str] = None
     intro: Optional[str] = None
     teacher_id: int
@@ -153,9 +160,9 @@ class CourseOut(BaseModel):
 
 
 class CommentIn(BaseModel):
-    """发表评论请求：正文必填，评分默认 5 分。"""
+    """发表评论请求：正文必填，评分默认 5 分（1–5 约束，审计#30）。"""
     content: str
-    rating: int = 5
+    rating: int = Field(default=5, ge=1, le=5)
 
 
 class CommentOut(BaseModel):
@@ -171,10 +178,14 @@ class CommentOut(BaseModel):
 
 
 class ProgressIn(BaseModel):
-    """上报学习进度请求：progress 为当前总进度，后两项选填（续学章节、本次新增时长）。"""
-    progress: float  # 0-100
+    """上报学习进度请求：progress 为当前总进度，后两项选填（续学章节、本次新增时长）。
+
+    约束（审计#6/#30）：progress 限定 0–100；study_minutes 是增量，必须为正且
+    单次不超过 600 分钟——此前负数照单全收，能把累计时长减成负数。
+    """
+    progress: float = Field(ge=0, le=100)  # 0-100
     last_chapter_id: Optional[int] = None
-    study_minutes: Optional[int] = None  # 本次新增学习时长
+    study_minutes: Optional[int] = Field(default=None, ge=1, le=600)  # 本次新增学习时长
 
 
 class LearnRecordOut(BaseModel):
@@ -267,24 +278,36 @@ class ShelfIn(BaseModel):
 
 # ---- AI 学习助手（阶段 C）----
 class QAIn(BaseModel):
-    """AI 答疑请求：question 必填；course_id 选填（带上则结合该课程上下文答疑），session_id 选填（多轮对话时回传以延续上下文）。"""
-    question: str
+    """AI 答疑请求：question 必填；course_id 选填（带上则结合该课程上下文答疑），session_id 选填（多轮对话时回传以延续上下文）。
+
+    question 长度上限（审计#15）：防止超长输入把 prompt 撑爆、成本失控。
+    """
+    question: str = Field(max_length=2000)
     course_id: Optional[int] = None
     session_id: Optional[str] = None
 
 
 class LearningPathIn(BaseModel):
-    """AI 学习路径请求：给出目标方向、当前水平与期望周数，由 AI 生成分阶段学习路径（失败时回退规则模拟）。"""
-    goal: str  # 目标方向 / 目标职位或技能，如「AI 工程师」「机器学习」
-    level: str = "入门"  # 当前水平：入门/进阶/高级
-    weeks: int = 8  # 期望周期（周），仅用于阶段时长提示
+    """AI 学习路径请求：给出目标方向、当前水平与期望周数，由 AI 生成分阶段学习路径（失败时回退规则模拟）。
+
+    校验（审计#30）：weeks 限定 1–52（此前 weeks=-3 能生成「按 -3 周规划」的胡话），
+    level 走枚举，未知水平不再被静默当入门处理。
+    """
+    goal: str = Field(min_length=1, max_length=100)  # 目标方向 / 目标职位或技能，如「AI 工程师」「机器学习」
+    level: str = Field(default="入门", pattern="^(入门|进阶|高级)$")  # 当前水平：入门/进阶/高级
+    weeks: int = Field(default=8, ge=1, le=52)  # 期望周期（周），仅用于阶段时长提示
 
 
 class GradeIn(BaseModel):
-    """AI 作业批改请求：题目描述 + 学生代码文本，language 默认 Python，批改结果由 AI 给出（失败时回退规则模拟）。"""
-    problem: str  # 题目描述
-    code: str  # 代码文本（前端粘贴或读取 .py/.txt 文件内容后传入）
+    """AI 作业批改请求：题目描述 + 学生代码文本，language 默认 Python，批改结果由 AI 给出（失败时回退规则模拟）。
+
+    长度上限（审计#15）：题目 ≤2000 字、代码 ≤20000 字。
+    course_id（审计#13）：可选关联课程，批改记录落库并可按课程被教师查看。
+    """
+    problem: str = Field(max_length=2000)  # 题目描述
+    code: str = Field(max_length=20000)  # 代码文本（前端粘贴或读取 .py/.txt 文件内容后传入）
     language: str = "Python"
+    course_id: Optional[int] = None
 
 
 # ---- 数字人 AI 面试（阶段 D，基础层）----
