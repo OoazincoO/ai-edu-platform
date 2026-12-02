@@ -14,16 +14,19 @@ body { font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif; ba
   .page { padding: 10px; }
   .card-grid { grid-template-columns: 1fr; }
   /* 移动端细化（阶段 E，375px 基准）：
-     - 表格：Element Plus 表格在列宽超出容器时自带横向滚动，这里保证表格不撑破页面，
-       并允许整页表格外层横向滚动兜底
      - 图表容器：宽度跟随容器、高度收敛
      - 弹窗/表单：宽度收敛到视口内 */
-  .el-table { max-width: 100%; font-size: 13px; }
   .el-select, .el-input, .el-textarea { max-width: 100%; }
   .el-dialog { width: min(92vw, 560px) !important; }
   .el-form-item { margin-bottom: 14px; }
   .el-pagination { flex-wrap: wrap; justify-content: center; }
   img, video, canvas { max-width: 100%; }
+  /* 表格小屏适配（审计#31）：此前只适配了导航，Admin/MyLearning 的宽表格在手机上
+     被压到字都挤在一起。现在让表格保持可读的最小宽度，由卡片/页签容器横向滚动
+     承接溢出——滑动看全列，而不是挤压列宽。 */
+  .el-card__body, .el-tab-pane { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .el-table { min-width: 600px; font-size: 13px; }
+  .el-table .cell { padding-left: 6px; padding-right: 6px; }
 }
 .chart, .echarts { width: 100%; max-width: 100%; }
 </style>
