@@ -2,7 +2,7 @@
 <template>
   <div class="page">
     <el-alert :type="source === 'llm' ? 'success' : 'warning'" :closable="false" show-icon style="margin-bottom:12px"
-      :title="source === 'llm' ? '当前模式：真实大模型（llm）' : '当前模式：规则模拟（rule-mock）— 按目标关键词匹配课程库并结合你的学习记录分阶段编排，配置 LLM_API_KEY 后可切换真实大模型'" />
+      :title="source === 'llm' ? '当前模式：真实大模型（llm）— 本路径由大模型在课程库候选内编排生成' : '当前模式：规则编排（rule-mock）— 按目标关键词匹配课程库并结合你的学习记录分阶段编排；配置 LLM_API_KEY 后将由大模型编排'" />
     <el-card>
       <el-form :inline="true" @submit.prevent="generate">
         <el-form-item label="学习目标">

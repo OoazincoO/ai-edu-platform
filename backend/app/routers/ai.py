@@ -195,31 +195,30 @@ def _course_hours(c: Course) -> float:
     return round(minutes / 60, 1) if minutes else 6.0  # 无章节时长时按 6 小时/门估算
 
 
-# 接口：POST /api/ai/learning-path —— 需登录
-@router.post("/learning-path")
-def learning_path(body: LearningPathIn, user: User = Depends(get_current_user),
-                  db: Session = Depends(get_db)):
-    """学习路径推荐：按目标与当前水平生成分阶段选课方案。
+def _path_course_view(c: Course, goal: str, records: dict) -> dict:
+    """辅助函数：把一门课拼成路径阶段里的课程视图（规则版与 LLM 版共用）。
 
-    权限：需登录；会读取当前用户的学习记录来剔除已学完课程、
-    标注在学课程进度（数据范围限定当前用户）。
-    参数：body 为 LearningPathIn（goal 目标、level 自报水平、weeks 计划周数）。
-    降级说明：source 字段按大模型是否返回 stages 标注 llm / rule-mock；
-    注意实际返回的 stages 始终由下方规则逻辑（按等级分三阶段、
-    按目标匹配度+评分排序选课）生成，大模型结果目前只影响 source 标注。
-    返回：{"goal", "level", "source", "already_completed",
-    "stages", "total_estimated_hours", "weeks_hint", "tips"}；
-    目标为空返回 400。
+    reason 在此统一生成：方向匹配说明 + 评分 + 类别，在学课程追加进度提示；
+    estimated_hours 按章节时长估算。两种来源只差「谁选的课」，视图口径一致。
     """
-    goal = body.goal.strip()
-    if not goal:
-        raise HTTPException(status_code=400, detail="目标不能为空")
-    records = {r.course_id: r for r in db.query(LearnRecord)
-               .filter(LearnRecord.user_id == user.id).all()}
-    courses = db.query(Course).filter(Course.status == 1).all()
+    reason = (f"与目标「{goal}」方向匹配（{c.tech_system or ''}/{c.direction or ''}），"
+              f"评分 {c.rating}，{c.category}课程")
+    rec = records.get(c.id)
+    if rec:
+        reason += f"；你已在学，当前进度 {rec.progress:.0f}%，建议优先学完"
+    return {"course_id": c.id, "title": c.title, "category": c.category,
+            "level": c.level, "reason": reason,
+            "estimated_hours": _course_hours(c),
+            "progress": rec.progress if rec else 0}
 
-    # 内部打分函数：课程与目标的匹配度——目标分词命中课程文本 +3/个，
-    # 热门方向关键词同时出现在目标与课程文本中 +2/个，仅用于同阶段内排序
+
+def _rule_path_stages(body: LearningPathIn, goal: str, courses: list,
+                      records: dict, done_ids: set) -> list:
+    """规则版路径：按等级分三阶段，每阶段按目标匹配度+评分排序取课。
+
+    匹配度打分：目标分词命中课程文本 +3/个，热门方向关键词同现 +2/个；
+    第三阶段优先认证/实训类。已学完的课剔除，低于学生自报水平的阶段跳过。
+    """
     def match_score(c: Course) -> int:
         text = f"{c.title} {c.tech_system or ''} {c.direction or ''} {c.intro or ''}"
         score = 0
@@ -232,12 +231,6 @@ def learning_path(body: LearningPathIn, user: User = Depends(get_current_user),
                 score += 2
         return score
 
-    llm = _llm(f"为水平为{body.level}、目标为「{goal}」的学生规划学习路径",
-               {"stages": "list"})
-    source = "llm" if llm and llm.get("stages") else "rule-mock"
-
-    # 规则模拟：按 等级 分三阶段，每阶段按匹配度取课；已学完的课剔除并单列
-    done_ids = {cid for cid, r in records.items() if r.progress >= 100}
     stage_defs = [
         ("第一阶段 · 基础入门", "打牢基础概念与工具使用", "入门"),
         ("第二阶段 · 核心进阶", "系统掌握核心技能并做实训", "进阶"),
@@ -255,20 +248,87 @@ def learning_path(body: LearningPathIn, user: User = Depends(get_current_user),
                                      -match_score(c), -c.rating))
         else:
             pool.sort(key=lambda c: (-match_score(c), -c.rating))
-        picked = []
-        for c in pool[:2]:
-            used.add(c.id)
-            reason = (f"与目标「{goal}」方向匹配（{c.tech_system or ''}/{c.direction or ''}），"
-                      f"评分 {c.rating}，{c.category}课程")
-            rec = records.get(c.id)
-            if rec:
-                reason += f"；你已在学，当前进度 {rec.progress:.0f}%，建议优先学完"
-            picked.append({"course_id": c.id, "title": c.title, "category": c.category,
-                           "level": c.level, "reason": reason,
-                           "estimated_hours": _course_hours(c),
-                           "progress": rec.progress if rec else 0})
+        picked = [_path_course_view(c, goal, records) for c in pool[:2]]
+        used.update(p["course_id"] for p in picked)
         if picked:
             stages.append({"name": name, "description": desc, "courses": picked})
+    return stages
+
+
+def _llm_path_stages(body: LearningPathIn, goal: str, courses: list,
+                     records: dict, done_ids: set) -> Optional[list]:
+    """LLM 版路径：把候选课程清单交给大模型编排，校验通过才采用（审计#12）。
+
+    候选 = 上架且未学完的课程（id/标题/等级/类别）。要求模型返回
+    {"stages": [{"name", "description", "course_ids": [...]}]}；
+    校验：1–3 个阶段、每阶段 1–3 门、course_ids 必须全部在候选内、
+    不重复、至少选出 1 门。任一不合规返回 None，调用方回退规则版——
+    source 只在真正采用模型编排时才标 llm，杜绝「贴标签造假」。
+    """
+    candidates = [c for c in courses if c.id not in done_ids]
+    if not candidates:
+        return None
+    cand_text = "\n".join(
+        f"- id={c.id} 《{c.title}》 等级={c.level} 类别={c.category} "
+        f"方向={c.direction or ''}" for c in candidates)
+    llm = _llm(
+        f"为当前水平「{body.level}」、目标「{goal}」的学生编排学习路径。\n"
+        f"只能从下列候选课程中选课，按由浅入深分 2–3 个阶段，每阶段 1–3 门：\n{cand_text}\n"
+        '返回 JSON：{"stages": [{"name": "阶段名", "description": "阶段说明", '
+        '"course_ids": [课程id, ...]}]}',
+        {"stages": "list"})
+    if not llm or not isinstance(llm.get("stages"), list):
+        return None
+    by_id = {c.id: c for c in candidates}
+    stages, used = [], set()
+    for raw in llm["stages"][:3]:
+        if not isinstance(raw, dict):
+            return None
+        ids = raw.get("course_ids")
+        if not isinstance(ids, list) or not ids or len(ids) > 3:
+            return None
+        picked = []
+        for cid in ids:
+            if cid not in by_id or cid in used:
+                return None  # 出现候选外/重复课程 → 整体不可信，回退规则版
+            used.add(cid)
+            picked.append(_path_course_view(by_id[cid], goal, records))
+        stages.append({"name": str(raw.get("name") or f"第{len(stages) + 1}阶段"),
+                       "description": str(raw.get("description") or ""),
+                       "courses": picked})
+    return stages or None
+
+
+# 接口：POST /api/ai/learning-path —— 需登录
+@router.post("/learning-path")
+def learning_path(body: LearningPathIn, user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """学习路径推荐：按目标与当前水平生成分阶段选课方案。
+
+    权限：需登录；会读取当前用户的学习记录来剔除已学完课程、
+    标注在学课程进度（数据范围限定当前用户）。
+    参数：body 为 LearningPathIn（goal 目标、level 自报水平、weeks 计划周数）。
+    来源口径（审计#12 已修正，此前是「规则内容贴 llm 标签」的造假实现）：
+    先请大模型在候选课程内编排阶段并做严格校验，通过才真正采用模型结果
+    并标 source="llm"；无 Key/调用失败/编排不合规一律回退规则版并如实
+    标 source="rule-mock"。两种来源返回结构一致。
+    返回：{"goal", "level", "source", "already_completed",
+    "stages", "total_estimated_hours", "weeks_hint", "tips"}；
+    目标为空返回 400。
+    """
+    goal = body.goal.strip()
+    if not goal:
+        raise HTTPException(status_code=400, detail="目标不能为空")
+    records = {r.course_id: r for r in db.query(LearnRecord)
+               .filter(LearnRecord.user_id == user.id).all()}
+    courses = db.query(Course).filter(Course.status == 1).all()
+    done_ids = {cid for cid, r in records.items() if r.progress >= 100}
+
+    stages = _llm_path_stages(body, goal, courses, records, done_ids)
+    source = "llm" if stages else "rule-mock"
+    if not stages:
+        stages = _rule_path_stages(body, goal, courses, records, done_ids)
+
     total_hours = round(sum(p["estimated_hours"] for s in stages for p in s["courses"]), 1)
     return {
         "goal": goal, "level": body.level, "source": source,
