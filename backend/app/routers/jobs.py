@@ -235,26 +235,67 @@ def favorite_job(job_id: int, user: User = Depends(get_current_user),
 def apply_job(job_id: int, body: ApplyIn,
               user: User = Depends(get_current_user),
               db: Session = Depends(get_db)):
-    """在线申请：简历以文本和/或文件 URL 提交；重复申请返回 400。
+    """在线申请：简历以文本和/或文件 URL 提交。
 
     接口：POST /api/jobs/{job_id}/apply
     权限：需登录；申请记录归属当前用户。
-    校验顺序：职位须上架（下架 400）→ 简历文本与链接至少给一个（都空 400）
-    → 同一用户对同一职位只能申请一次（重复 400，去重口径为 user_id+job_id）。
-    返回：新建申请的 ApplicationOut（初始状态待审核，后续由管理员审核）。
+    校验顺序：职位须上架（下架 400）→ 简历文本与链接至少给一个（都空 400）。
+    重复投递口径（审计#22，此前「一投定终身」）：已有申请处于待审核/待定/
+    通过时拒绝重复投递（400）；已被「拒绝」的申请允许重新投递——用新简历
+    覆盖原记录、状态回到待审核、清空旧评语（唯一约束不变，历史以最新为准）。
+    返回：申请的 ApplicationOut。
     """
     j = get_job_or_404(db, job_id)
     if j.status != 1:
         raise HTTPException(status_code=400, detail="职位已下架")
     if not (body.resume_text or body.resume_url):
         raise HTTPException(status_code=400, detail="请提交简历文本或简历链接")
-    if db.query(JobApplication).filter(
-            JobApplication.user_id == user.id,
-            JobApplication.job_id == job_id).first():
-        raise HTTPException(status_code=400, detail="已申请过该职位，请勿重复申请")
+    existing = db.query(JobApplication).filter(
+        JobApplication.user_id == user.id,
+        JobApplication.job_id == job_id).first()
+    if existing:
+        if existing.status != "拒绝":
+            raise HTTPException(status_code=400, detail="已申请过该职位，请勿重复申请")
+        # 被拒后重新投递：覆盖简历并重置审核状态
+        existing.resume_text = body.resume_text
+        existing.resume_url = body.resume_url
+        existing.status = "待审核"
+        existing.review_remark = None
+        db.commit()
+        db.refresh(existing)
+        return application_out(existing)
     a = JobApplication(user_id=user.id, job_id=job_id,
                        resume_text=body.resume_text, resume_url=body.resume_url)
     db.add(a)
+    db.commit()
+    db.refresh(a)
+    return application_out(a)
+
+
+# 接口：PUT /api/jobs/applications/{app_id}/resume —— 需登录（改自己的简历）
+@router.put("/applications/{app_id}/resume", response_model=ApplicationOut)
+def update_resume(app_id: int, body: ApplyIn,
+                  user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """修改自己申请的简历（审计#22：此前简历写错一个字也只能等死）。
+
+    权限：需登录且申请归属当前用户（他人申请按 404 处理）。
+    可改时机：申请处于待审核/待定时；已通过/已拒绝的不能直接改——
+    已拒绝的请走重新投递（apply 接口），已通过的流程已结束。
+    简历文本与链接至少保留一个非空。返回更新后的 ApplicationOut。
+    """
+    a = db.get(JobApplication, app_id)
+    if not a or a.user_id != user.id:
+        raise HTTPException(status_code=404, detail="申请不存在")
+    if a.status not in ("待审核", "待定"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"申请已「{a.status}」，不能直接修改简历"
+                   + ("，可重新投递" if a.status == "拒绝" else ""))
+    if not (body.resume_text or body.resume_url):
+        raise HTTPException(status_code=400, detail="请提交简历文本或简历链接")
+    a.resume_text = body.resume_text
+    a.resume_url = body.resume_url
     db.commit()
     db.refresh(a)
     return application_out(a)

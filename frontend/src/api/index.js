@@ -41,6 +41,7 @@ export const jobApi = {
   remove: (id) => http.delete(`/jobs/${id}`),
   toggleFavorite: (id) => http.post(`/jobs/${id}/favorite`),
   apply: (id, data) => http.post(`/jobs/${id}/apply`, data),
+  updateResume: (appId, data) => http.put(`/jobs/applications/${appId}/resume`, data),
   myApplications: () => http.get('/jobs/my/applications'),
   myFavorites: () => http.get('/jobs/my/favorites')
 }
