@@ -54,8 +54,9 @@
           <ul class="list"><li v-for="(it, i) in result.issues" :key="i">{{ it }}</li></ul>
           <h4>修改建议</h4>
           <ul class="list"><li v-for="(it, i) in result.suggestions" :key="i">{{ it }}</li></ul>
-          <h4>参考优化代码</h4>
+          <h4>参考优化代码 <el-button size="small" link type="primary" @click="copyText(result.optimized_code)">复制代码</el-button></h4>
           <pre class="code-block">{{ result.optimized_code }}</pre>
+          <el-button size="small" @click="copyResult">复制完整批改结果</el-button>
         </el-card>
         <el-card v-else><el-empty description="提交代码后这里显示评分与建议" /></el-card>
       </el-col>
@@ -124,6 +125,23 @@ const scoreColor = computed(() => {
 
 // 把后端维度字段名映射为中文展示名，未知字段原样返回
 function dimName(k) { return { correctness: '正确性', style: '规范性', efficiency: '效率' }[k] || k }
+
+// 复制文本到剪贴板（审计#14：AI 结果要能带走，不再靠手工划选）
+async function copyText(text) {
+  await navigator.clipboard.writeText(text || '')
+  ElMessage.success('已复制')
+}
+
+// 复制完整批改结果（总分/维度/问题/建议/参考代码拼成文本）
+function copyResult() {
+  const r = result.value
+  if (!r) return
+  const dims = Object.entries(r.dimensions || {}).map(([k, v]) => `${dimName(k)} ${v}`).join('、')
+  copyText([`批改总分：${r.total}（${r.source}）`, `维度：${dims}`, `评语：${r.comment}`,
+    '问题：', ...(r.issues || []).map((i) => `- ${i}`),
+    '建议：', ...(r.suggestions || []).map((s) => `- ${s}`),
+    '参考优化代码：', r.optimized_code || ''].join('\n'))
+}
 
 // 选择本地 .py/.txt 文件后用 FileReader 读取文本填入代码框，并记录文件名
 function onFile(file) {

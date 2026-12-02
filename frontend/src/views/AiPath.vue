@@ -23,6 +23,7 @@
     <template v-if="result">
       <el-alert type="info" :closable="false" style="margin-top:12px"
         :title="`总预计时长约 ${result.total_estimated_hours} 小时 · ${result.tips}`" />
+      <div style="margin-top:8px"><el-button size="small" @click="copyPath">复制学习路径</el-button></div>
       <el-alert v-if="result.already_completed?.length" type="success" :closable="false" style="margin-top:8px"
         :title="`已学完（已从路径中剔除）：${result.already_completed.join('、')}`" />
       <div v-for="stage in result.stages" :key="stage.name" style="margin-top:14px">
@@ -70,6 +71,19 @@ async function generate() {
     result.value = await aiApi.learningPath({ ...form })
     source.value = result.value.source
   } finally { loading.value = false }
+}
+
+// 复制整条学习路径为文本（审计#14：AI 结果要能带走）
+async function copyPath() {
+  const r = result.value
+  if (!r) return
+  const lines = [`学习路径：${r.goal}（${r.level}，${r.weeks_hint} 周，来源 ${r.source}）`, r.tips]
+  for (const s of r.stages) {
+    lines.push('', `【${s.name}】${s.description}`)
+    for (const c of s.courses) lines.push(`- 《${c.title}》（${c.level}，约 ${c.estimated_hours} 小时）：${c.reason}`)
+  }
+  await navigator.clipboard.writeText(lines.join('\n'))
+  ElMessage.success('学习路径已复制')
 }
 
 // 收藏推荐课程，并提示后端返回的收藏结果文案

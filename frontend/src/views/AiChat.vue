@@ -30,7 +30,9 @@
             <el-empty v-if="messages.length === 0" description="输入问题开始提问，可结合所选课程上下文多轮追问" />
             <div v-for="(m, i) in messages" :key="i" class="msg-row" :class="m.role">
               <el-avatar :size="30">{{ m.role === 'user' ? '我' : 'AI' }}</el-avatar>
-              <div class="bubble">{{ m.content }}</div>
+              <div class="bubble">{{ m.content }}
+                <el-button v-if="m.role === 'assistant'" link size="small" class="copy-btn" @click="copyAnswer(m.content)">复制</el-button>
+              </div>
             </div>
             <div v-if="loading" class="msg-row assistant">
               <el-avatar :size="30">AI</el-avatar>
@@ -91,6 +93,12 @@ async function scrollDown() {
 
 // 加载历史会话列表
 async function loadSessions() { sessions.value = await aiApi.qaSessions() }
+
+// 复制一条 AI 回答（审计#14）
+async function copyAnswer(text) {
+  await navigator.clipboard.writeText(text || '')
+  ElMessage.success('回答已复制')
+}
 
 // 新建会话：清空当前会话 ID 与消息，下一条提问将开启新会话
 function newSession() {

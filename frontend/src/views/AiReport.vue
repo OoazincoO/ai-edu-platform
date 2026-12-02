@@ -9,6 +9,8 @@
         <el-radio-button value="month">本月报告</el-radio-button>
       </el-radio-group>
       <el-button style="margin-left:10px" :loading="loading" @click="load">刷新报告</el-button>
+      <el-button v-if="report" style="margin-left:10px" @click="exportMarkdown">导出 Markdown</el-button>
+      <el-button v-if="report" @click="copySummary">复制摘要</el-button>
       <span v-if="report" class="meta" style="margin-left:10px">生成时间：{{ fmtTime(report.generated_at) }}</span>
     </el-card>
 
@@ -55,6 +57,7 @@
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import * as echarts from 'echarts'
+import { ElMessage } from 'element-plus'
 import { aiApi } from '../api'
 
 // 报告周期：week 本周 / month 本月
@@ -112,6 +115,50 @@ function renderCharts() {
                  itemStyle: { color: '#409eff' }, label: { show: true, formatter: '{c}%' } }]
     })
   }
+}
+
+// 把报告拼成 Markdown 文本（导出与复制共用，审计#14：AI 结果要能带走）
+function reportMarkdown() {
+  const r = report.value
+  if (!r) return ''
+  const lines = [
+    `# 学习报告（${period.value === 'week' ? '本周' : '本月'}）`,
+    '',
+    r.summary,
+    '',
+    `- 学习时长：${r.total_study_minutes} 分钟`,
+    `- 学习课程数：${r.course_count}（已完成 ${r.completed_count}）`,
+    `- 平均进度：${r.avg_progress}%`,
+    '',
+    '## 各课程进度',
+    ...r.progress_list.map((p) => `- 《${p.course_title}》：${Math.round(p.progress)}%（${p.study_minutes} 分钟）`),
+    '',
+    '## 薄弱点',
+    ...(r.weak_points.length ? r.weak_points.map((w) => `- 《${w.course_title}》：${w.reason}`) : ['- 暂无']),
+    '',
+    '## 下阶段建议',
+    ...r.suggestions.map((s) => `- ${s}`),
+    '',
+    `> 数据来源：${r.source} · 生成时间 ${fmtTime(r.generated_at)}`
+  ]
+  return lines.join('\n')
+}
+
+// 导出报告为 .md 文件下载
+function exportMarkdown() {
+  const blob = new Blob([reportMarkdown()], { type: 'text/markdown;charset=utf-8' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = `学习报告-${period.value === 'week' ? '本周' : '本月'}.md`
+  a.click()
+  URL.revokeObjectURL(a.href)
+  ElMessage.success('报告已导出')
+}
+
+// 复制报告摘要到剪贴板
+async function copySummary() {
+  await navigator.clipboard.writeText(reportMarkdown())
+  ElMessage.success('报告已复制')
 }
 
 // 按当前周期加载报告，更新来源标记后等 DOM 更新完成再渲染图表
