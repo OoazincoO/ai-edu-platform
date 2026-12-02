@@ -518,17 +518,29 @@ def post_comment(course_id: int, body: CommentIn,
                  db: Session = Depends(get_db)):
     """发表课程评论并打分。
 
-    权限：需登录。参数：body 为 CommentIn（rating 须在 1-5，content 内容）。
+    权限：需登录，且必须已选本课（有学习记录）才能评论（审计#8：此前
+    未选课可评论、无限重复评论，一票就能把课程评分打穿）。
+    一人一课一评：同一用户再次提交视为更新自己的旧评论，不新增。
+    参数：body 为 CommentIn（rating 1-5 由 schema 保证，content 内容）。
     评分计算：评论落库后立即重算该课程全部评论的平均分（保留 1 位小数）
     回写到课程 rating 字段，列表/详情展示的评分因此始终是最新均值。
-    返回：新建评论的 CommentOut（回填评论人昵称）；课程不存在 404。
+    返回：评论的 CommentOut（回填评论人昵称）；课程不存在 404，未选课 400。
     """
     c = get_course_or_404(db, course_id)
-    if not 1 <= body.rating <= 5:
-        raise HTTPException(status_code=400, detail="评分须在 1-5 之间")
-    cm = Comment(user_id=user.id, course_id=course_id,
-                 rating=body.rating, content=body.content)
-    db.add(cm)
+    rec = db.query(LearnRecord).filter(
+        LearnRecord.user_id == user.id, LearnRecord.course_id == course_id).first()
+    if not rec:
+        raise HTTPException(status_code=400, detail="请先开始学习本课程再评论")
+    if rec.status == "已冻结":
+        raise HTTPException(status_code=400, detail="该课程订单已退款/取消，暂不能评论")
+    cm = db.query(Comment).filter(
+        Comment.user_id == user.id, Comment.course_id == course_id).first()
+    if cm:
+        cm.rating, cm.content = body.rating, body.content  # 一人一评：更新旧评论
+    else:
+        cm = Comment(user_id=user.id, course_id=course_id,
+                     rating=body.rating, content=body.content)
+        db.add(cm)
     # 先 flush 让新评论进入本次查询范围，再全量重算平均分（与提交同事务）
     db.flush()
     ratings = [r[0] for r in db.query(Comment.rating)

@@ -61,11 +61,13 @@
 
       <el-card class="block">
         <h3>学员评论</h3>
-        <div v-if="auth.isLoggedIn" class="comment-form">
+        <div v-if="auth.isLoggedIn && learnRecord" class="comment-form">
           <el-rate v-model="commentForm.rating" />
           <el-input v-model="commentForm.content" type="textarea" :rows="2" placeholder="说说你的学习感受…" />
-          <el-button type="primary" @click="submitComment">发表评论</el-button>
+          <el-button type="primary" @click="submitComment">{{ myComment ? '更新我的评论' : '发表评论' }}</el-button>
+          <span v-if="myComment" class="meta">你已评论过本课程，再次提交将更新你的评论（一人一评）。</span>
         </div>
+        <el-alert v-else-if="auth.isLoggedIn" type="info" :closable="false" title="开始学习本课程后可发表评论" />
         <el-alert v-else type="info" :closable="false" title="登录后可发表评论" />
         <el-empty v-if="comments.length === 0" description="暂无评论" />
         <div v-for="cm in comments" :key="cm.id" class="comment">
@@ -103,7 +105,7 @@
 </template>
 
 <script setup>
-import { nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
@@ -131,6 +133,8 @@ const learnRecord = ref(null)
 const completedIds = ref([])
 // 发表评论表单：评分与内容
 const commentForm = reactive({ rating: 5, content: '' })
+// 当前用户在本课已有的评论（一人一评，有则再次提交为更新）
+const myComment = computed(() => comments.value.find((cm) => auth.user && cm.user_id === auth.user.id) || null)
 
 // 模拟支付弹窗显隐、支付提交状态与待支付订单
 const payVisible = ref(false)
