@@ -774,6 +774,8 @@ def _eval_answer(question: dict, answer: str) -> tuple[int, str, str]:
     hit = [k for k in keywords if k.lower() in text.lower()]
     coverage = len(hit) / len(keywords) if keywords else 0
     kw_bonus = round(coverage * 15)
+    # 无预置关键词时（LLM 出题未给关键词，审计#18）kw_bonus 恒为 0，
+    # 只按长度+结构评分，并在评语里如实说明，不拿规则题库的词硬套
     structure_markers = ("首先", "其次", "最后", "第一", "第二", "例如", "比如",
                          "因为", "所以", "步骤", "总结", "然后")
     struct_bonus = min(8, sum(2 for m in structure_markers if m in text))
@@ -785,6 +787,8 @@ def _eval_answer(question: dict, answer: str) -> tuple[int, str, str]:
         missing = [k for k in keywords if k not in hit]
         if missing:
             comments.append(f"建议补充：{'、'.join(missing[:3])}等要点")
+    else:
+        comments.append("本题无预置评分关键词，按回答充实度与结构评分")
     if struct_bonus:
         comments.append("回答有条理（用到了结构化表达）")
     else:
@@ -851,6 +855,13 @@ def _public_question(q: dict) -> dict:
     return {"index": q["index"], "category": q["category"], "question": q["question"]}
 
 
+def _follow_up_question(q: dict) -> dict:
+    """辅助函数：追问题面视图（作答触发追问与续答恢复共用同一文案，保证两处一致）。"""
+    return {"index": q["index"], "category": q["category"],
+            "question": f"这道题先别急着过，我追问一下：能结合一个具体例子再展开说说吗？原题是「{q['question']}」",
+            "is_follow_up": True}
+
+
 def _report_payload(rec: InterviewRecord, state: dict) -> dict:
     """辅助函数：组装面试报告返回体。
 
@@ -915,7 +926,8 @@ def interview_start(body: InterviewStartIn, user: User = Depends(get_current_use
         direction = body.direction
 
     # AI 降级判断点：先备好规则题作底，llm 题目数量达标才整体替换题面
-    llm = _llm(f"为{direction}方向生成5道面试题（自我介绍/基础技术/项目经历/职位相关/综合素质）",
+    llm = _llm(f"为{direction}方向生成5道面试题（自我介绍/基础技术/项目经历/职位相关/综合素质），"
+               "每题以对象给出 {\"question\": 题面, \"keywords\": [3-6个评分关键词]}",
                {"questions": "list"})
     source = "rule-mock"
     questions = _mock_questions(direction, job)
@@ -925,9 +937,15 @@ def interview_start(body: InterviewStartIn, user: User = Depends(get_current_use
         for i, item in enumerate(llm["questions"][:_INTERVIEW_TOTAL]):
             text = item.get("question") if isinstance(item, dict) else str(item)
             if text:
+                # 评分关键词必须由模型随题面一并给出（审计#18：此前借用规则题
+                # 关键词，与 LLM 题面脱节会让降级评估打分失真）；缺失或不足 3 个
+                # 则置空，该题评估时只按长度/结构打分并在评语中说明
+                kws = item.get("keywords") if isinstance(item, dict) else None
+                kws = [str(k).strip() for k in kws if str(k).strip()] \
+                    if isinstance(kws, list) else []
                 llm_qs.append({"index": i + 1, "category": cats[i],
                                "question": str(text),
-                               "keywords": questions[i]["keywords"]})
+                               "keywords": kws if len(kws) >= 3 else []})
         if len(llm_qs) == _INTERVIEW_TOTAL:
             questions, source = llm_qs, "llm"
 
@@ -1002,9 +1020,7 @@ def interview_answer(body: InterviewAnswerIn, user: User = Depends(get_current_u
             return {"session_id": str(rec.id), "finished": False, "follow_up": True,
                     "current_index": idx, "total_questions": _INTERVIEW_TOTAL,
                     "evaluation": evaluation,
-                    "question": {"index": idx, "category": cur["category"],
-                                 "question": f"这道题先别急着过，我追问一下：能结合一个具体例子再展开说说吗？原题是「{cur['question']}」",
-                                 "is_follow_up": True}}
+                    "question": _follow_up_question(cur)}
 
     # 进入下一题或结束
     if idx >= _INTERVIEW_TOTAL:
@@ -1051,6 +1067,42 @@ def interview_history(user: User = Depends(get_current_user),
                     "direction": state.get("direction"), "status": rec.status,
                     "score": rec.score, "created_at": rec.created_at})
     return out
+
+
+# 接口：GET /api/ai/interview/{session_id}/state —— 需登录（续答恢复用，审计#17）
+@router.get("/interview/{session_id}/state")
+def interview_state(session_id: str, user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """读取一场面试的当前状态，供中断后恢复续答（审计#17）。
+
+    权限：需登录；会话必须属于当前用户（_load_interview 校验）。
+    背景：每步作答的状态本来就回写在 qa_json 里，此前缺的只是读取入口，
+    前端只能让用户整场重开。现在返回：当前题（追问待答时返回追问题面）、
+    已答题的得分/评语摘要、进度与方向信息；已完成的场次 question 为空。
+    """
+    rec = _load_interview(db, user, session_id)
+    state = _interview_state(rec)
+    questions = state.get("questions", [])
+    idx = state.get("current_index", 1)
+    payload = {
+        "session_id": str(rec.id), "record_id": rec.id,
+        "job_id": rec.job_id, "job_title": state.get("job_title"),
+        "direction": state.get("direction"), "status": rec.status,
+        "source": state.get("source", "rule-mock"),
+        "total_questions": _INTERVIEW_TOTAL, "current_index": idx,
+        "answered": [{"index": q["index"], "category": q["category"],
+                      "score": q.get("score"), "comment": q.get("comment")}
+                     for q in questions if q.get("score") is not None],
+        "question": None, "follow_up": False,
+    }
+    if rec.status != "已完成" and 1 <= idx <= len(questions):
+        cur = questions[idx - 1]
+        if cur.get("follow_up_pending"):
+            payload["question"] = _follow_up_question(cur)
+            payload["follow_up"] = True
+        else:
+            payload["question"] = _public_question(cur)
+    return payload
 
 
 # 接口：GET /api/ai/interview/{session_id}/report —— 需登录

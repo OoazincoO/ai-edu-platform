@@ -59,6 +59,7 @@ export const aiApi = {
   report: (period) => http.get('/ai/report', { params: { period }, timeout: AI_TIMEOUT }),
   interviewStart: (data) => http.post('/ai/interview/start', data, { timeout: AI_TIMEOUT }),
   interviewAnswer: (data) => http.post('/ai/interview/answer', data, { timeout: AI_TIMEOUT }),
+  interviewState: (sessionId) => http.get(`/ai/interview/${sessionId}/state`),
   interviewReport: (sessionId) => http.get(`/ai/interview/${sessionId}/report`),
   interviewHistory: () => http.get('/ai/interview/history')
 }

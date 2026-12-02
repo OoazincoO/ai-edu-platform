@@ -51,7 +51,7 @@
               <span class="hist-time">{{ fmtTime(h.created_at) }}</span>
             </div>
             <el-tag v-if="h.status === '已完成'" type="success">{{ h.score }} 分</el-tag>
-            <el-tag v-else type="warning">进行中</el-tag>
+            <el-tag v-else type="warning">进行中 · 点击继续</el-tag>
           </div>
         </el-card>
       </el-col>
@@ -337,15 +337,32 @@ async function submitAnswer() {
   } finally { submitting.value = false }
 }
 
-// 打开一条历史面试：未完成的暂无报告仅作提示；已完成的加载其报告并切到报告阶段
+// 打开一条历史面试：已完成的看报告；进行中的调 state 接口恢复续答（审计#17）
 async function openHistory(h) {
   if (h.status !== '已完成') {
-    return ElMessage.info('这场面试还没完成，暂无报告（进行中的面试请重新开始一场）')
+    return resumeInterview(h)
   }
   report.value = await aiApi.interviewReport(h.session_id)
   source.value = report.value.source || source.value
   phase.value = 'done'
   stopSpeaking()
+}
+
+// 恢复一场进行中的面试：拉后端落库状态回填会话/当前题/上一题评估，并恢复本地草稿
+async function resumeInterview(h) {
+  const st = await aiApi.interviewState(h.session_id)
+  if (!st.question) return ElMessage.info('这场面试状态异常，请重新开始一场')
+  sessionId.value = st.session_id
+  source.value = st.source || source.value
+  currentIndex.value = st.current_index
+  currentQuestion.value = st.question
+  const last = st.answered?.[st.answered.length - 1]
+  lastEvaluation.value = last ? { score: last.score, comment: last.comment } : null
+  answer.value = localStorage.getItem(`edu_draft_interview_${st.session_id}`) || ''
+  report.value = null
+  phase.value = 'doing'
+  ElMessage.success(`已恢复面试，从第 ${st.current_index} 题继续`)
+  speakCurrent()
 }
 
 // 再来一场：重置阶段与报告、当前题和上一题评估，并停止朗读
