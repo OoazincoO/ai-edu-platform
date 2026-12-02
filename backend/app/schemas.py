@@ -12,7 +12,7 @@
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # 邮箱格式（选填字段传了才校验）：最简单的「x@y.z」形态检查（审计#3）
 EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
@@ -31,6 +31,12 @@ class RegisterIn(BaseModel):
     major: Optional[str] = None
     email: Optional[str] = Field(default=None, pattern=EMAIL_PATTERN)
     phone: Optional[str] = None
+
+    @field_validator("nickname", "major", "email", "phone", mode="before")
+    @classmethod
+    def _blank_to_none(cls, v):
+        """选填字段留空时前端传空字符串：统一按未填处理（线上实测：邮箱空串被格式校验误杀成 422）。"""
+        return None if isinstance(v, str) and v.strip() == "" else v
 
 
 class LoginIn(BaseModel):
