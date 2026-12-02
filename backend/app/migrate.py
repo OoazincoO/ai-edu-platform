@@ -12,6 +12,8 @@ from .database import engine
 _ADDS = [
     ("edu_user", "token_version", "INTEGER NOT NULL DEFAULT 0", None),
     ("edu_job", "created_by", "INTEGER", None),  # 审计#20 职位发布者（教师归属）
+    ("edu_notification", "related_type", "VARCHAR(30)", None),  # 审计#25 通知跳转关联
+    ("edu_notification", "related_id", "INTEGER", None),
 ]
 
 

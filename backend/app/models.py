@@ -281,10 +281,12 @@ class Notification(Base):
     __tablename__ = "edu_notification"
     id = Column(Integer, primary_key=True)  # 主键
     user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 接收通知的用户（通知按用户隔离，只能看自己的）
-    type = Column(String(30), default="系统")  # 系统/课程更新/计划到期
+    type = Column(String(30), default="系统")  # 系统/课程更新/计划到期/就业
     title = Column(String(150), nullable=False)  # 通知标题
     content = Column(Text)  # 通知正文
     is_read = Column(Boolean, default=False)  # 是否已读，未读计数按它统计
+    related_type = Column(String(30), nullable=True)  # 关联对象类型：course/job（点击通知跳转用，审计#25）
+    related_id = Column(Integer, nullable=True)  # 关联对象 id
     created_at = Column(DateTime, default=now)  # 通知生成时间
 
 

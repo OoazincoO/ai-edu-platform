@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import (Course, CourseOrder, Job, JobApplication, LearnRecord,
-                    Teacher, User)
+                    Notification, Teacher, User)
 from ..schemas import (ApplicationOut, OrderOut, OrderStatusIn,
                        ResetPasswordIn, ReviewIn, ShelfIn, TeacherIn,
                        TeacherOut, UserAdminIn, UserOut)
@@ -347,8 +347,11 @@ def review_application(app_id: int, body: ReviewIn, db: Session = Depends(get_db
 
     权限：admin 或 teacher；teacher 只能审核自己职位的申请（审计#20）。
     参数：body 为 ReviewIn（status、review_remark）。
-    审核状态流转：申请初始为待审核，本接口可置为通过/拒绝/待定；
-    非法状态返回 400，申请不存在返回 404，非本人职位返回 403。
+    终态锁定（审计#23）：通过/拒绝为终审结论，落定后不能再改判
+    （此前可无限横跳且无记录）；待审核/待定可继续流转。
+    通知联动（审计#23）：结论发生变化时给申请人写一条站内通知
+    （类型「就业」，关联到职位可点击跳转），不再让学生自己去列表里刷。
+    非法状态返回 400，申请不存在 404，非本人职位 403，终审改判 400。
     返回：审核后的 ApplicationOut。
     """
     # 先校验状态合法性再查记录，非法请求不必落库查询
@@ -358,8 +361,22 @@ def review_application(app_id: int, body: ReviewIn, db: Session = Depends(get_db
     if not a:
         raise HTTPException(status_code=404, detail="申请不存在")
     _assert_application_scope(db, user, a.job_id)
+    if a.status in ("通过", "拒绝") and body.status != a.status:
+        raise HTTPException(
+            status_code=400,
+            detail=f"该申请已终审为「{a.status}」，不能再变更结论")
+    changed = body.status != a.status
     a.status = body.status
     a.review_remark = body.review_remark
+    if changed:
+        job = db.get(Job, a.job_id)
+        title = f"职位申请审核结果：{job.title if job else '职位'}"
+        content = (f"你投递的《{job.title if job else ''} · "
+                   f"{job.company_name if job else ''}》审核结果为「{body.status}」。"
+                   + (f"审核评语：{body.review_remark}" if body.review_remark else ""))
+        db.add(Notification(user_id=a.user_id, type="就业", title=title,
+                            content=content, related_type="job",
+                            related_id=a.job_id))
     db.commit()
     db.refresh(a)
     return application_out(a)

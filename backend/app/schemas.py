@@ -347,7 +347,8 @@ class InterviewAnswerIn(BaseModel):
 
 # ---- 学习提醒 / 站内通知（阶段 E）----
 class NotificationOut(BaseModel):
-    """站内通知响应：直接对应通知表字段，is_read 供前端显示未读标记。"""
+    """站内通知响应：直接对应通知表字段，is_read 供前端显示未读标记，
+    related_type/related_id 供前端点击通知跳转到对应课程/职位（审计#25）。"""
     model_config = ConfigDict(from_attributes=True)
     id: int
     user_id: int
@@ -355,6 +356,8 @@ class NotificationOut(BaseModel):
     title: str
     content: Optional[str] = None
     is_read: bool
+    related_type: Optional[str] = None
+    related_id: Optional[int] = None
     created_at: Optional[datetime] = None
 
 
