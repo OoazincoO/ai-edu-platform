@@ -68,6 +68,9 @@ async function doLogin() {
 // 注册：校验必填后调注册接口，成功后把用户名带回登录表单并切换到登录页签
 async function doRegister() {
   if (!regForm.username || !regForm.password) return ElMessage.warning('用户名和密码必填')
+  // 与后端校验口径一致（审计#3）：密码至少 6 位，邮箱填了要合格式
+  if (regForm.password.length < 6) return ElMessage.warning('密码至少 6 位')
+  if (regForm.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(regForm.email)) return ElMessage.warning('邮箱格式不正确')
   loading.value = true
   try {
     await authApi.register({ ...regForm })

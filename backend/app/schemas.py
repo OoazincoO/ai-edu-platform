@@ -12,17 +12,24 @@
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+# 邮箱格式（选填字段传了才校验）：最简单的「x@y.z」形态检查（审计#3）
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 
 
 # ---- 用户 ----
 class RegisterIn(BaseModel):
-    """注册请求：用户名与密码必填，其余个人资料选填；密码只在此入参出现，后端哈希后入库，任何 Out 模型都不回传密码。"""
-    username: str
-    password: str
+    """注册请求：用户名与密码必填，其余个人资料选填；密码只在此入参出现，后端哈希后入库，任何 Out 模型都不回传密码。
+
+    校验（审计#3）：用户名 2–50 字符、密码至少 6 位，邮箱选填但传了必须合格式——
+    此前空密码/1 字符密码都能注册成功，接口层没有任何可信边界。
+    """
+    username: str = Field(min_length=2, max_length=50)
+    password: str = Field(min_length=6, max_length=128)
     nickname: Optional[str] = None
     major: Optional[str] = None
-    email: Optional[str] = None
+    email: Optional[str] = Field(default=None, pattern=EMAIL_PATTERN)
     phone: Optional[str] = None
 
 
@@ -33,9 +40,9 @@ class LoginIn(BaseModel):
 
 
 class PasswordIn(BaseModel):
-    """修改密码请求：必须同时给出旧密码（先校验本人身份）与新密码。"""
+    """修改密码请求：必须同时给出旧密码（先校验本人身份）与新密码（至少 6 位，审计#3）。"""
     old_password: str
-    new_password: str
+    new_password: str = Field(min_length=6, max_length=128)
 
 
 class ProfileIn(BaseModel):
@@ -74,7 +81,7 @@ class UserAdminIn(BaseModel):
 
 class ResetPasswordIn(BaseModel):
     """管理员重置密码请求：不传新密码时默认重置为 123456，重置后应提醒用户尽快自行修改。"""
-    new_password: str = "123456"
+    new_password: str = Field(default="123456", min_length=6, max_length=128)
 
 
 # ---- 讲师 ----
