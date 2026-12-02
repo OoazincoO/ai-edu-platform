@@ -316,9 +316,27 @@ def delete_course(course_id: int, db: Session = Depends(get_db),
                   _: User = Depends(require_roles("admin"))):
     """删除课程。
 
-    权限：仅管理员。返回：{"msg": "已删除"}；课程不存在返回 404。
+    权限：仅管理员。
+    关联校验（审计#27，此前零校验，与删讲师的口径正好相反）：有学习记录
+    或订单的课程拒绝删除并提示改用下架——否则学生「我的学习」会留下
+    课程名为空的孤儿记录、订单/评论成悬空数据。无学习/订单时才真删，
+    并顺手清理该课的评论与收藏（章节由级联删除处理）。
+    返回：{"msg": "已删除"}；课程不存在 404，有关联数据 400。
     """
     c = get_course_or_404(db, course_id)
+    learns = db.query(LearnRecord).filter(
+        LearnRecord.course_id == course_id).count()
+    orders = db.query(CourseOrder).filter(
+        CourseOrder.course_id == course_id).count()
+    if learns or orders:
+        raise HTTPException(
+            status_code=400,
+            detail=f"该课程已有 {learns} 条学习记录、{orders} 条订单，不能删除，请改用下架")
+    db.query(Comment).filter(Comment.course_id == course_id).delete(
+        synchronize_session=False)
+    db.query(Favorite).filter(Favorite.target_type == "course",
+                              Favorite.target_id == course_id).delete(
+        synchronize_session=False)
     db.delete(c)
     db.commit()
     return {"msg": "已删除"}
