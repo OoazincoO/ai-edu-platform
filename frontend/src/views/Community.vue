@@ -54,7 +54,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { communityApi, courseApi } from '../api'
@@ -81,6 +81,14 @@ const courseId = ref(route.query.course_id ? Number(route.query.course_id) : nul
 const courseOptions = ref([])
 // 发新帖表单：标题、内容与可选的关联课程，关联课程默认取当前筛选课程
 const form = reactive({ title: '', content: '', course_id: courseId.value })
+// 草稿暂存（审计#2）：写长帖时输入即存本地，刷新/被踢登录也不会丢；发布成功后清除
+try {
+  const draft = JSON.parse(localStorage.getItem('edu_draft_post') || 'null')
+  if (draft && (draft.title || draft.content)) {
+    Object.assign(form, { title: draft.title || '', content: draft.content || '', course_id: draft.course_id ?? form.course_id })
+  }
+} catch { /* 草稿损坏则忽略 */ }
+watch(form, (v) => localStorage.setItem('edu_draft_post', JSON.stringify(v)), { deep: true })
 
 // 当前筛选课程对象，用于在列表上方提示“只看某课程的帖子”
 const currentCourse = computed(() => courseOptions.value.find((c) => c.id === courseId.value) || null)
@@ -122,6 +130,7 @@ async function submit() {
   try {
     await communityApi.createPost({ ...form })
     ElMessage.success('帖子已发布')
+    localStorage.removeItem('edu_draft_post')
     form.title = ''
     form.content = ''
     reload()

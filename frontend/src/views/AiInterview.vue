@@ -147,7 +147,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { aiApi, jobApi } from '../api'
@@ -179,8 +179,11 @@ const sessionId = ref('')
 // 当前题序与当前题目对象
 const currentIndex = ref(1)
 const currentQuestion = ref(null)
-// 当前题的作答文本
+// 当前题的作答文本（按会话草稿暂存：输入即存 localStorage，刷新后续答时可恢复，审计#2/#17）
 const answer = ref('')
+watch(answer, (v) => {
+  if (sessionId.value) localStorage.setItem(`edu_draft_interview_${sessionId.value}`, v)
+})
 // 提交回答请求进行中状态
 const submitting = ref(false)
 // 上一题的评估结果（分数与评语），在下一题上方提示
@@ -317,6 +320,7 @@ async function submitAnswer() {
   submitting.value = true
   try {
     const res = await aiApi.interviewAnswer({ session_id: sessionId.value, answer: answer.value })
+    localStorage.removeItem(`edu_draft_interview_${sessionId.value}`)
     lastEvaluation.value = res.evaluation
     if (res.evaluation?.source) source.value = res.evaluation.source
     answer.value = ''

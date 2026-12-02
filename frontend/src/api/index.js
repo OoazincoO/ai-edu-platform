@@ -5,6 +5,7 @@ import http from './http'
 export const authApi = {
   register: (data) => http.post('/auth/register', data),
   login: (username, password) => http.post('/auth/login', { username, password }),
+  refresh: () => http.post('/auth/refresh'),
   me: () => http.get('/auth/me'),
   updateProfile: (data) => http.put('/auth/profile', data),
   changePassword: (data) => http.put('/auth/password', data)

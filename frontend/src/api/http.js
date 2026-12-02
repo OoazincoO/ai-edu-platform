@@ -20,15 +20,45 @@ http.interceptors.request.use((config) => {
   return config
 })
 
-// 响应拦截器：直接返回 data；401 清登录态跳登录，其余错误统一提示后端 detail
-// 为什么这样做：业务代码只关心响应体数据；401 说明令牌失效或未登录，必须清掉本地登录态防止用过期身份反复请求
+// 滑动续期（审计#2）：401 时先用旧令牌调 /auth/refresh 换新令牌并自动重试原请求，
+// 续期也失败才清登录态跳登录——长时间自习/写长帖时不再被直接踢下线丢内容。
+// 用裸 axios 调 refresh，避免走本实例拦截器造成递归。
+let refreshing = null
+async function tryRefresh() {
+  const old = localStorage.getItem('edu_token')
+  if (!old) return null
+  if (!refreshing) {
+    refreshing = axios.post('/api/auth/refresh', null, {
+      headers: { Authorization: `Bearer ${old}` }
+    }).then((res) => {
+      localStorage.setItem('edu_token', res.data.access_token)
+      localStorage.setItem('edu_user', JSON.stringify(res.data.user))
+      return res.data.access_token
+    }).catch(() => null)
+      .finally(() => { refreshing = null })
+  }
+  return refreshing
+}
+
+// 响应拦截器：直接返回 data；401 先尝试滑动续期重试，失败清登录态跳登录，其余错误统一提示后端 detail
 http.interceptors.response.use(
   // 成功时只返回响应体，调用方无需再取 response.data
   (response) => response.data,
-  (error) => {
+  async (error) => {
     // 取后端返回的 HTTP 状态码与错误详情，用于区分未登录和其他业务错误
     const status = error.response?.status
     const detail = error.response?.data?.detail
+    const config = error.config || {}
+    const isAuthCall = (config.url || '').includes('/auth/login') || (config.url || '').includes('/auth/refresh')
+    if (status === 401 && !config._retried && !isAuthCall) {
+      const newToken = await tryRefresh()
+      if (newToken) {
+        config._retried = true
+        config.headers = config.headers || {}
+        config.headers.Authorization = `Bearer ${newToken}`
+        return http(config)
+      }
+    }
     if (status === 401) {
       localStorage.removeItem('edu_token')
       localStorage.removeItem('edu_user')

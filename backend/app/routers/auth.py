@@ -6,14 +6,18 @@ teacher/admin 账号只能由管理员在后台（/api/admin）创建或调整�
 包含接口：POST /register、POST /login、GET /me、
 PUT /profile、PUT /password。
 """
+from datetime import datetime
+
+import jwt
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from ..config import JWT_SECRET
 from ..database import get_db
 from ..models import User
 from ..schemas import LoginIn, PasswordIn, ProfileIn, RegisterIn, UserOut
-from ..security import (create_token, get_current_user, hash_password,
-                        verify_password)
+from ..security import (_token_version_ok, create_token, get_current_user,
+                        hash_password, oauth2_scheme, verify_password)
 
 router = APIRouter(prefix="/api/auth", tags=["认证/用户"])
 
@@ -61,6 +65,36 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
     # 密码校验通过后再查禁用状态，禁用账号即使密码正确也不发令牌
     if user.status != 1:
         raise HTTPException(status_code=403, detail="账号已禁用")
+    return {"access_token": create_token(user), "token_type": "bearer",
+            "user": UserOut.model_validate(user)}
+
+
+# 续期宽限：令牌过期后 7 天内仍可凭旧令牌换新（滑动续期，审计#2）；
+# 超过宽限必须重新登录，避免一张泄露的旧令牌被无限续命
+_REFRESH_GRACE_SECONDS = 7 * 24 * 3600
+
+
+# 接口：POST /api/auth/refresh —— 凭现有令牌换发新令牌（滑动续期）
+@router.post("/refresh")
+def refresh(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
+    """滑动续期：签名与令牌版本校验通过即可换新令牌，不要求旧令牌未过期。
+
+    权限：凭 Bearer 令牌本身（可已过期，但须在 7 天宽限内）。
+    校验：签名必须有效、用户存在且未禁用、tv 与当前 token_version 一致
+    （改密/重置过的旧令牌不给续期）；过期超过宽限期返回 401 要求重新登录。
+    返回：与登录同结构的 {access_token, token_type, user}。
+    """
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"],
+                             options={"verify_exp": False})
+        user = db.get(User, int(payload["sub"]))
+    except Exception:
+        raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
+    if not user or user.status != 1 or not _token_version_ok(payload, user):
+        raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
+    exp = payload.get("exp") or 0
+    if datetime.utcnow().timestamp() - exp > _REFRESH_GRACE_SECONDS:
+        raise HTTPException(status_code=401, detail="登录已过期，请重新登录")
     return {"access_token": create_token(user), "token_type": "bearer",
             "user": UserOut.model_validate(user)}
 

@@ -49,7 +49,7 @@
 </template>
 
 <script setup>
-import { nextTick, onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { aiApi, courseApi } from '../api'
 
@@ -59,8 +59,12 @@ const courses = ref([])
 const sessions = ref([])
 // 当前会话的消息列表（user 提问 / assistant 回答）
 const messages = ref([])
-// 输入框中的待发送问题
-const question = ref('')
+// 输入框中的待发送问题（草稿暂存：输入即存 localStorage，页面被刷新/跳走也不会丢，审计#2）
+const question = ref(localStorage.getItem('edu_draft_qa') || '')
+watch(question, (v) => {
+  if (v) localStorage.setItem('edu_draft_qa', v)
+  else localStorage.removeItem('edu_draft_qa')
+})
 // 选中的关联课程 ID，可空（不带课程上下文提问）
 const courseId = ref(null)
 // 当前会话 ID，新会话时为空，首轮问答后由后端返回并续用以实现多轮上下文
