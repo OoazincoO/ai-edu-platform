@@ -47,8 +47,12 @@ def create_teacher(body: TeacherIn, db: Session = Depends(get_db),
 
     权限：仅管理员。
     参数：body 为 TeacherIn（讲师资料）。
+    判重（审计#28）：同名讲师已存在则 400，避免连点建出重复档案。
     返回：新建讲师的 TeacherOut。
     """
+    if db.query(Teacher).filter(Teacher.name == body.name).first():
+        raise HTTPException(status_code=400,
+                            detail=f"已存在同名讲师「{body.name}」，请勿重复创建")
     t = Teacher(**body.model_dump())
     db.add(t)
     db.commit()

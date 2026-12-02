@@ -178,7 +178,7 @@
       </el-form>
       <template #footer>
         <el-button @click="courseVisible = false">取消</el-button>
-        <el-button type="primary" @click="saveCourse">保存</el-button>
+        <el-button type="primary" :loading="courseSaving" @click="saveCourse">保存</el-button>
       </template>
     </el-dialog>
 
@@ -205,7 +205,7 @@
       </el-form>
       <template #footer>
         <el-button @click="teacherVisible = false">取消</el-button>
-        <el-button type="primary" @click="saveTeacher">保存</el-button>
+        <el-button type="primary" :loading="teacherSaving" @click="saveTeacher">保存</el-button>
       </template>
     </el-dialog>
 
@@ -223,7 +223,7 @@
       </el-form>
       <template #footer>
         <el-button @click="jobVisible = false">取消</el-button>
-        <el-button type="primary" @click="saveJob">保存</el-button>
+        <el-button type="primary" :loading="jobSaving" @click="saveJob">保存</el-button>
       </template>
     </el-dialog>
 
@@ -241,7 +241,7 @@
       </el-form>
       <template #footer>
         <el-button @click="reviewVisible = false">取消</el-button>
-        <el-button type="primary" @click="saveReview">提交审核</el-button>
+        <el-button type="primary" :loading="reviewSaving" @click="saveReview">提交审核</el-button>
       </template>
     </el-dialog>
   </div>
@@ -320,27 +320,36 @@ function moveChapter(i, delta) {
   ;[arr[i], arr[j]] = [arr[j], arr[i]]
 }
 
+// 课程保存中标志（审计#28）：请求未回前按钮 loading 且函数入口拦截重复调用，防连点双写
+const courseSaving = ref(false)
+
 // 保存课程：校验标题与讲师必填，过滤无标题章节并重排序号后提交；
 // 后端若因「章节减少超过一半」拒绝（审计#5 缩减保护），二次确认后带 confirm_shrink 重提
 async function saveCourse() {
+  if (courseSaving.value) return
   if (!courseForm.title || !courseForm.teacher_id) return ElMessage.warning('标题和讲师必填')
-  const payload = { ...courseForm, chapters: courseForm.chapters.filter((c) => c.title).map((c, i) => ({ ...c, sort: i + 1 })) }
-  delete payload.id
+  courseSaving.value = true
   try {
-    if (courseForm.id) await courseApi.update(courseForm.id, payload)
-    else await courseApi.create(payload)
-  } catch (e) {
-    const detail = e?.response?.data?.detail || ''
-    if (courseForm.id && typeof detail === 'string' && detail.includes('章节将从')) {
-      await ElMessageBox.confirm(detail + '。确认要这样保存吗？', '章节大幅减少确认', { type: 'warning' })
-      await courseApi.update(courseForm.id, { ...payload, confirm_shrink: true })
-    } else {
-      throw e
+    const payload = { ...courseForm, chapters: courseForm.chapters.filter((c) => c.title).map((c, i) => ({ ...c, sort: i + 1 })) }
+    delete payload.id
+    try {
+      if (courseForm.id) await courseApi.update(courseForm.id, payload)
+      else await courseApi.create(payload)
+    } catch (e) {
+      const detail = e?.response?.data?.detail || ''
+      if (courseForm.id && typeof detail === 'string' && detail.includes('章节将从')) {
+        await ElMessageBox.confirm(detail + '。确认要这样保存吗？', '章节大幅减少确认', { type: 'warning' })
+        await courseApi.update(courseForm.id, { ...payload, confirm_shrink: true })
+      } else {
+        throw e
+      }
     }
+    ElMessage.success('已保存')
+    courseVisible.value = false
+    loadCourses()
+  } finally {
+    courseSaving.value = false
   }
-  ElMessage.success('已保存')
-  courseVisible.value = false
-  loadCourses()
 }
 
 // 切换课程上下架状态（上架 1 / 下架 0），成功后刷新列表
@@ -386,15 +395,24 @@ function openTeacher(row) {
   teacherVisible.value = true
 }
 
+// 讲师保存中标志（审计#28 防重复提交）
+const teacherSaving = ref(false)
+
 // 保存讲师：校验姓名必填后，按有无 id 走更新或新建，成功后刷新讲师列表
 async function saveTeacher() {
+  if (teacherSaving.value) return
   if (!teacherForm.name) return ElMessage.warning('姓名必填')
-  const payload = { name: teacherForm.name, title: teacherForm.title, org: teacherForm.org, bio: teacherForm.bio }
-  if (teacherForm.id) await adminApi.updateTeacher(teacherForm.id, payload)
-  else await adminApi.createTeacher(payload)
-  ElMessage.success('已保存')
-  teacherVisible.value = false
-  loadTeachers()
+  teacherSaving.value = true
+  try {
+    const payload = { name: teacherForm.name, title: teacherForm.title, org: teacherForm.org, bio: teacherForm.bio }
+    if (teacherForm.id) await adminApi.updateTeacher(teacherForm.id, payload)
+    else await adminApi.createTeacher(payload)
+    ElMessage.success('已保存')
+    teacherVisible.value = false
+    loadTeachers()
+  } finally {
+    teacherSaving.value = false
+  }
 }
 
 // 删除讲师：二次确认后删除并刷新列表
@@ -416,18 +434,27 @@ function openJob(row) {
   jobVisible.value = true
 }
 
+// 职位保存中标志（审计#28 防重复提交）
+const jobSaving = ref(false)
+
 // 保存职位：校验职位名与公司必填，剔除 id/状态/创建时间等非提交字段后，按有无 id 走更新或新建，成功后刷新列表
 async function saveJob() {
+  if (jobSaving.value) return
   if (!jobForm.title || !jobForm.company_name) return ElMessage.warning('职位名和公司必填')
-  const payload = { ...jobForm }
-  delete payload.id
-  delete payload.status
-  delete payload.created_at
-  if (jobForm.id) await jobApi.update(jobForm.id, payload)
-  else await jobApi.create(payload)
-  ElMessage.success('已保存')
-  jobVisible.value = false
-  loadJobs()
+  jobSaving.value = true
+  try {
+    const payload = { ...jobForm }
+    delete payload.id
+    delete payload.status
+    delete payload.created_at
+    if (jobForm.id) await jobApi.update(jobForm.id, payload)
+    else await jobApi.create(payload)
+    ElMessage.success('已保存')
+    jobVisible.value = false
+    loadJobs()
+  } finally {
+    jobSaving.value = false
+  }
 }
 
 // 切换职位上下架状态（上架 1 / 下架 0），成功后刷新列表
@@ -456,12 +483,21 @@ function openReview(row) {
   reviewVisible.value = true
 }
 
+// 审核提交中标志（审计#28 防重复提交）
+const reviewSaving = ref(false)
+
 // 提交审核结论与评语，成功后关弹窗并刷新申请列表
 async function saveReview() {
-  await adminApi.reviewApplication(reviewForm.id, { status: reviewForm.status, review_remark: reviewForm.review_remark })
-  ElMessage.success('审核已提交')
-  reviewVisible.value = false
-  loadApplications()
+  if (reviewSaving.value) return
+  reviewSaving.value = true
+  try {
+    await adminApi.reviewApplication(reviewForm.id, { status: reviewForm.status, review_remark: reviewForm.review_remark })
+    ElMessage.success('审核已提交')
+    reviewVisible.value = false
+    loadApplications()
+  } finally {
+    reviewSaving.value = false
+  }
 }
 
 // ---- 订单 / 用户 ----

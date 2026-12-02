@@ -168,8 +168,14 @@ def create_job(body: JobIn, db: Session = Depends(get_db),
 
     权限：teacher 或 admin。参数：body 为 JobIn（职位全部字段）。
     发布者记为当前账号（created_by），作为教师归属校验与申请审核范围的依据（审计#20）。
+    判重（审计#28）：同公司同名职位已存在则 400，防连点重复建职位。
     返回：新建职位的 JobOut。
     """
+    if db.query(Job).filter(Job.title == body.title,
+                            Job.company_name == body.company_name).first():
+        raise HTTPException(status_code=400,
+                            detail=f"「{body.company_name}」已存在同名职位"
+                                   f"「{body.title}」，请勿重复创建")
     j = Job(**body.model_dump(), created_by=user.id)
     db.add(j)
     db.commit()

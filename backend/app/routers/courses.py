@@ -288,6 +288,10 @@ def create_course(body: CourseIn, db: Session = Depends(get_db),
     """
     if not db.get(Teacher, body.teacher_id):
         raise HTTPException(status_code=400, detail="讲师不存在")
+    # 判重（审计#28）：同名课程已存在则拒绝，防连点/误操作建出重复课程
+    if db.query(Course).filter(Course.title == body.title).first():
+        raise HTTPException(status_code=400,
+                            detail=f"已存在同名课程《{body.title}》，请勿重复创建")
     if user.role == "teacher":
         profile = my_teacher_profile(db, user)
         if not profile:
