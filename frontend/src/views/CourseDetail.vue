@@ -26,6 +26,7 @@
               <el-button size="large" :type="isFavorite ? 'warning' : 'default'" @click="toggleFav">
                 <el-icon><Star /></el-icon>{{ isFavorite ? '已收藏' : '收藏' }}
               </el-button>
+              <el-button size="large" type="primary" plain @click="router.push({ path: '/ai/chat', query: { course_id: id } })">向 AI 提问</el-button>
             </div>
           </el-col>
           <el-col :xs="24" :sm="8">

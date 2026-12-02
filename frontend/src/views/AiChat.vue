@@ -50,8 +50,12 @@
 
 <script setup>
 import { nextTick, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { aiApi, courseApi } from '../api'
+
+// 当前路由：从课程详情页跳入时带 course_id 查询参数，进页即预选该课程（审计#9）
+const route = useRoute()
 
 // 关联课程下拉选项
 const courses = ref([])
@@ -125,10 +129,14 @@ async function send() {
   }
 }
 
-// 页面挂载时加载关联课程选项与历史会话列表
+// 页面挂载时加载关联课程选项与历史会话列表；带 course_id 参数进入时预选该课程
 onMounted(async () => {
   const res = await courseApi.list({ size: 100 })
   courses.value = res.items
+  const qCourse = Number(route.query.course_id)
+  if (qCourse && courses.value.some((c) => c.id === qCourse)) {
+    courseId.value = qCourse
+  }
   await loadSessions()
 })
 </script>
