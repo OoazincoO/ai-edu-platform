@@ -8,6 +8,7 @@ student 三种角色，AI 功能经 llm_client 调用大模型、失败时回退
 """
 from fastapi import FastAPI
 
+from .config import JWT_SECRET_IS_DEFAULT
 from .database import Base, SessionLocal, engine
 from .migrate import ensure_schema
 from .routers import admin, ai, auth, community, courses, jobs, notifications
@@ -28,6 +29,13 @@ def on_startup():
     判断用户表是否为空，为空才写入，因此重复启动不会重复灌数据。
     这里手动开一个会话给 seed 用，用完在 finally 中关闭，避免泄漏。
     """
+    # 安全警告（审计#4）：JWT 密钥仍是代码内置默认值时，任何人都能按公开
+    # 默认值伪造 admin 令牌——启动日志必须把这件事喊出来，而不是静默带病运行
+    if JWT_SECRET_IS_DEFAULT:
+        print("=" * 70)
+        print("⚠ 安全警告：JWT_SECRET 仍为代码内置默认值，任何人可伪造登录令牌！")
+        print("⚠ 正式部署前请设置环境变量 JWT_SECRET 为强随机字符串。")
+        print("=" * 70)
     Base.metadata.create_all(bind=engine)
     ensure_schema()  # 给旧库补齐后续迭代新增的列（create_all 不会给已有表加列）
     db = SessionLocal()
