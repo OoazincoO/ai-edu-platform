@@ -9,12 +9,12 @@
           <el-button type="primary" :disabled="unread === 0" @click="readAll">全部标为已读</el-button>
         </div>
       </div>
-      <p class="meta">系统会根据你的学习记录（≥7 天未更新且未学完）与收藏课程动态生成提醒；点「扫描生成提醒」手动触发一次扫描（生产环境由定时任务自动执行）。点击通知即标为已读。</p>
+      <p class="meta">系统会根据你的学习记录（≥7 天未更新且未学完）与收藏课程动态生成提醒：后端定时自动扫描，打开本页也会自动刷新一次；「扫描生成提醒」可手动立即再扫一次。点击通知标为已读，带关联的通知会直接跳到对应课程/职位。</p>
     </el-card>
 
     <el-card style="margin-top:12px" v-loading="loading">
       <el-empty v-if="items.length === 0" description="暂无通知" />
-      <div v-for="n in items" :key="n.id" class="item" :class="{ unread: !n.is_read }" @click="markRead(n)">
+      <div v-for="n in items" :key="n.id" class="item" :class="{ unread: !n.is_read }" @click="onItemClick(n)">
         <div class="i-head">
           <el-tag size="small" :type="n.type === '课程更新' ? 'success' : n.type === '计划到期' ? 'warning' : 'info'">{{ n.type }}</el-tag>
           <b class="i-title">{{ n.title }}</b>
@@ -31,8 +31,12 @@
 
 <script setup>
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { notificationApi } from '../api'
+
+// 路由跳转：点击带关联的通知直达对应课程/职位（审计#25）
+const router = useRouter()
 
 // 通知列表、总数与未读数（用于标题角标和按钮可用状态）
 const items = ref([])
@@ -76,6 +80,13 @@ async function markRead(n) {
   await notificationApi.read(n.id)
   n.is_read = true
   unread.value = Math.max(0, unread.value - 1)
+}
+
+// 点击通知：先标已读，带关联对象时直接跳转（课程提醒→课程详情、就业通知→职位详情）
+async function onItemClick(n) {
+  await markRead(n)
+  if (n.related_type === 'course' && n.related_id) router.push(`/courses/${n.related_id}`)
+  else if (n.related_type === 'job' && n.related_id) router.push(`/jobs/${n.related_id}`)
 }
 
 // 全部标为已读：调接口后本地把当前列表全部置为已读并清零未读数

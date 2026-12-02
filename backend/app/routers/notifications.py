@@ -1,8 +1,8 @@
 """学习提醒（站内通知）— 阶段 E。
 
-生成逻辑由 generate_notifications_for_user() 实现：手动触发接口
-POST /api/notifications/generate 调用它模拟定时任务；生产环境可用
-APScheduler / 系统 cron 定时对全体用户调用同一函数（函数本身与触发方式解耦）。
+生成逻辑由 generate_notifications_for_user() 实现（与触发方式解耦）。
+触发方式（审计#25 后）：①后端启动的定时线程周期扫描全体用户（main.py）；
+②用户查通知列表时自动为本人扫描一次；③手动接口 POST /generate 保留。
 """
 from datetime import datetime, timedelta
 
@@ -21,12 +21,13 @@ STALE_DAYS = 7
 
 
 def _add_if_new(db: Session, user_id: int, type_: str, title: str, content: str,
-                created: list):
+                created: list, related_type: str = None, related_id: int = None):
     """同类（同 type+title）未读通知已存在则去重跳过。
 
     辅助函数（非接口）：新建一条通知并追加到 created 收集列表。
     去重口径只看「未读」的同类通知——用户读过之后，下次扫描仍可再次提醒。
     这里只 flush 不 commit，事务由调用方 generate_notifications_for_user 统一提交。
+    related_type/related_id 记录关联课程/职位，前端点击通知可直接跳转（审计#25）。
     """
     exists = (db.query(Notification)
               .filter(Notification.user_id == user_id,
@@ -36,7 +37,8 @@ def _add_if_new(db: Session, user_id: int, type_: str, title: str, content: str,
               .first())
     if exists:
         return
-    n = Notification(user_id=user_id, type=type_, title=title, content=content)
+    n = Notification(user_id=user_id, type=type_, title=title, content=content,
+                     related_type=related_type, related_id=related_id)
     db.add(n)
     db.flush()
     created.append(n)
@@ -47,11 +49,12 @@ def generate_notifications_for_user(db: Session, user: User) -> list:
 
     规则：
     1. 学习计划停滞：学习记录 ≥7 天未更新且未学完（progress<100）→「计划到期」类提醒。
-    2. 收藏课程更新：收藏的课程在收藏之后有更新（章节表无 updated_at 字段，
-       以课程 created_at 晚于收藏时间为代理口径）→「课程更新」类提醒。
+    2. 收藏课程更新：收藏的课程在收藏之后被编辑过（以 Course.updated_at
+       晚于收藏时间判定；审计#25 修正——此前用 created_at 代理，课程必然
+       先于收藏存在，该规则永不成立）→「课程更新」类提醒。
     3. 同方向新课：与收藏课程同技术方向（direction，缺失时退到 tech_system）、
        在收藏之后上架的新课程 →「课程更新」类新课推荐提醒。
-    同类未读通知去重，不重复生成。
+    同类未读通知去重，不重复生成；通知均带关联课程 id 供点击跳转。
     """
     now = datetime.now()
     created: list = []
@@ -73,7 +76,7 @@ def generate_notifications_for_user(db: Session, user: User) -> list:
             f"学习计划停滞提醒：《{course.title}》",
             f"你学习的《{course.title}》已 {days} 天没有更新进度，当前进度 "
             f"{int(rec.progress)}%。建议今天抽 20 分钟继续学习，避免计划停滞。",
-            created)
+            created, related_type="course", related_id=course.id)
 
     # 2 & 3. 收藏课程更新 / 同方向新课
     favs = (db.query(Favorite)
@@ -83,12 +86,12 @@ def generate_notifications_for_user(db: Session, user: User) -> list:
         course = db.get(Course, fav.target_id)
         if not course:
             continue
-        if course.created_at and fav.created_at and course.created_at > fav.created_at:
+        if course.updated_at and fav.created_at and course.updated_at > fav.created_at:
             _add_if_new(
                 db, user.id, "课程更新",
                 f"收藏课程更新提醒：《{course.title}》",
                 f"你收藏的《{course.title}》在你收藏之后有内容更新，去看看新章节吧。",
-                created)
+                created, related_type="course", related_id=course.id)
         # 同方向新课（收藏之后上架）
         q = db.query(Course).filter(Course.status == 1, Course.id != course.id)
         if course.direction:
@@ -105,7 +108,7 @@ def generate_notifications_for_user(db: Session, user: User) -> list:
                 f"新课推荐：《{new_course.title}》",
                 f"与你收藏的《{course.title}》同方向的新课《{new_course.title}》已上架，"
                 f"讲师 {new_course.teacher.name if new_course.teacher else ''}，去了解一下吧。",
-                created)
+                created, related_type="course", related_id=new_course.id)
 
     db.commit()
     for n in created:
@@ -122,9 +125,13 @@ def my_notifications(page: int = Query(1, ge=1),
 
     接口：GET /api/notifications
     权限：需登录；数据范围严格限定当前用户（按 user_id 过滤）。
+    自动触发（审计#25）：查列表前先为当前用户跑一次生成扫描（已有去重，
+    不会刷屏）——此前只能手动点「扫描」才生成，提醒名不副实；此外后端
+    启动后还有定时线程对全体用户周期扫描（见 main.py）。
     参数：page/size 分页。返回：{"total", "page", "size",
     "unread_count", "items"}，未读数基于同一查询追加 is_read=False 过滤统计。
     """
+    generate_notifications_for_user(db, user)
     q = db.query(Notification).filter(Notification.user_id == user.id)
     total = q.count()
     unread = q.filter(Notification.is_read == False).count()  # noqa: E712

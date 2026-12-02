@@ -87,6 +87,7 @@ class Course(Base):
     rating = Column(Float, default=0)  # 综合评分（评论均分冗余维护）
     status = Column(Integer, default=1)  # 1 上架 / 0 下架
     created_at = Column(DateTime, default=now)  # 上架时间
+    updated_at = Column(DateTime, default=now, onupdate=now)  # 最近编辑时间：编辑课程/章节时自动刷新，供「收藏课程更新」提醒判定（审计#25）
     teacher = relationship("Teacher", back_populates="courses")  # 授课讲师对象
     chapters = relationship("CourseChapter", back_populates="course",
                             cascade="all, delete-orphan", order_by="CourseChapter.sort")  # 章节列表，始终按 sort 排序返回

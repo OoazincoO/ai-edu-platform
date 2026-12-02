@@ -11,6 +11,7 @@ import tempfile
 _TMP = tempfile.mkdtemp(prefix="edu-test-")
 os.environ["DATABASE_URL"] = f"sqlite:///{_TMP}/test.db"
 os.environ.pop("LLM_API_KEY", None)
+os.environ["NOTIFY_SCHEDULER"] = "0"  # 测试环境关掉提醒定时线程，避免干扰
 os.environ["NO_PROXY"] = "localhost,127.0.0.1"
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))

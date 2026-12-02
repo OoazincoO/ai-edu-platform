@@ -8,10 +8,16 @@ student 三种角色，AI 功能经 llm_client 调用大模型、失败时回退
 """
 from fastapi import FastAPI
 
+import os
+import threading
+import time
+
 from .config import JWT_SECRET_IS_DEFAULT
 from .database import Base, SessionLocal, engine
 from .migrate import ensure_schema
+from .models import User
 from .routers import admin, ai, auth, community, courses, jobs, notifications
+from .routers.notifications import generate_notifications_for_user
 from .seed import seed
 
 app = FastAPI(title="智慧教育平台 + AI 学习助手", version="0.2.0")
@@ -43,6 +49,43 @@ def on_startup():
         seed(db)
     finally:
         db.close()
+    _start_notification_scheduler()
+
+
+def _notification_scan_once():
+    """对全体启用用户跑一次提醒生成扫描（生成函数内部去重，重复扫描不刷屏）。"""
+    db = SessionLocal()
+    try:
+        for u in db.query(User).filter(User.status == 1).all():
+            generate_notifications_for_user(db, u)
+    finally:
+        db.close()
+
+
+def _start_notification_scheduler():
+    """学习提醒定时扫描线程（审计#25，此前全仓没有任何调度，提醒只能手动触发）。
+
+    轻量实现：守护线程每 NOTIFY_SCAN_INTERVAL_MIN 分钟（默认 30）扫一遍
+    全体用户；启动后先等 30 秒再首扫，避开启动高峰。设环境变量
+    NOTIFY_SCHEDULER=0 可关闭（如测试环境）。单轮异常只吞掉不退出线程。
+    """
+    if os.getenv("NOTIFY_SCHEDULER", "1") == "0":
+        return
+    try:
+        interval = max(1, int(os.getenv("NOTIFY_SCAN_INTERVAL_MIN", "30"))) * 60
+    except ValueError:
+        interval = 30 * 60
+
+    def loop():
+        time.sleep(30)
+        while True:
+            try:
+                _notification_scan_once()
+            except Exception:
+                pass
+            time.sleep(interval)
+
+    threading.Thread(target=loop, daemon=True, name="notify-scheduler").start()
 
 
 @app.get("/")
