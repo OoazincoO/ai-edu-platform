@@ -1,0 +1,451 @@
+<!-- 页面用途：后台管理页，按页签管理课程、讲师、职位、职位申请审核、订单与用户，讲师/普通管理与管理员可见范围按角色区分 -->
+<template>
+  <div class="page">
+    <el-card>
+      <el-tabs v-model="tab">
+        <!-- 课程管理：admin / teacher -->
+        <el-tab-pane label="课程管理" name="courses">
+          <el-button type="primary" class="mb" @click="openCourse()">新建课程</el-button>
+          <el-table :data="courses" stripe style="width:100%">
+            <el-table-column prop="title" label="课程" min-width="180" />
+            <el-table-column prop="category" label="类别" width="80" />
+            <el-table-column prop="teacher_name" label="讲师" width="100" />
+            <el-table-column label="费用" width="90">
+              <template #default="{ row }">{{ row.is_free ? '免费' : '¥' + row.price }}</template>
+            </el-table-column>
+            <el-table-column prop="learner_count" label="在学" width="70" />
+            <el-table-column label="状态" width="80">
+              <template #default="{ row }"><el-tag :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '上架' : '下架' }}</el-tag></template>
+            </el-table-column>
+            <el-table-column label="操作" width="240">
+              <template #default="{ row }">
+                <el-button size="small" @click="openCourse(row)">编辑</el-button>
+                <el-button size="small" :type="row.status === 1 ? 'warning' : 'success'" @click="shelfCourse(row)">
+                  {{ row.status === 1 ? '下架' : '上架' }}
+                </el-button>
+                <el-button v-if="auth.isAdmin" size="small" type="danger" @click="removeCourse(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <!-- 讲师管理 -->
+        <el-tab-pane label="讲师管理" name="teachers">
+          <el-button v-if="auth.isAdmin" type="primary" class="mb" @click="openTeacher()">新建讲师</el-button>
+          <el-table :data="teachers" stripe style="width:100%">
+            <el-table-column prop="name" label="姓名" width="120" />
+            <el-table-column prop="title" label="职称" width="140" />
+            <el-table-column prop="org" label="机构" min-width="140" />
+            <el-table-column prop="bio" label="简介" min-width="200" show-overflow-tooltip />
+            <el-table-column v-if="auth.isAdmin" label="操作" width="150">
+              <template #default="{ row }">
+                <el-button size="small" @click="openTeacher(row)">编辑</el-button>
+                <el-button size="small" type="danger" @click="removeTeacher(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <!-- 职位管理：admin / teacher -->
+        <el-tab-pane label="职位管理" name="jobs">
+          <el-button type="primary" class="mb" @click="openJob()">新建职位</el-button>
+          <el-table :data="jobs" stripe style="width:100%">
+            <el-table-column prop="title" label="职位" min-width="160" />
+            <el-table-column prop="company_name" label="公司" min-width="140" />
+            <el-table-column prop="category" label="分类" width="110" />
+            <el-table-column prop="city" label="城市" width="80" />
+            <el-table-column label="状态" width="80">
+              <template #default="{ row }"><el-tag :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '上架' : '下架' }}</el-tag></template>
+            </el-table-column>
+            <el-table-column label="操作" width="240">
+              <template #default="{ row }">
+                <el-button size="small" @click="openJob(row)">编辑</el-button>
+                <el-button size="small" :type="row.status === 1 ? 'warning' : 'success'" @click="shelfJob(row)">
+                  {{ row.status === 1 ? '下架' : '上架' }}
+                </el-button>
+                <el-button v-if="auth.isAdmin" size="small" type="danger" @click="removeJob(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <!-- 申请审核：admin -->
+        <el-tab-pane v-if="auth.isAdmin" label="申请审核" name="applications">
+          <el-table :data="applications" stripe style="width:100%">
+            <el-table-column prop="job_title" label="职位" min-width="150" />
+            <el-table-column prop="company_name" label="公司" min-width="130" />
+            <el-table-column prop="user_id" label="申请人ID" width="90" />
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }"><el-tag :type="row.status === '通过' ? 'success' : row.status === '拒绝' ? 'danger' : 'warning'">{{ row.status }}</el-tag></template>
+            </el-table-column>
+            <el-table-column label="简历" min-width="180" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.resume_text || row.resume_url || '-' }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="110">
+              <template #default="{ row }"><el-button size="small" type="primary" @click="openReview(row)">审核</el-button></template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <!-- 订单管理：admin -->
+        <el-tab-pane v-if="auth.isAdmin" label="订单管理" name="orders">
+          <el-select v-model="orderStatus" placeholder="全部状态" clearable class="mb" style="width:160px" @change="loadOrders">
+            <el-option v-for="s in ['待支付', '已支付', '已取消', '已退款']" :key="s" :label="s" :value="s" />
+          </el-select>
+          <el-table :data="orders" stripe style="width:100%">
+            <el-table-column prop="order_no" label="订单号" min-width="170" />
+            <el-table-column prop="course_title" label="课程" min-width="150" />
+            <el-table-column prop="user_id" label="用户ID" width="80" />
+            <el-table-column label="金额" width="90"><template #default="{ row }">¥{{ row.amount }}</template></el-table-column>
+            <el-table-column label="状态" width="170">
+              <template #default="{ row }">
+                <el-select :model-value="row.status" size="small" style="width:110px" @change="(v) => changeOrderStatus(row, v)">
+                  <el-option v-for="s in ['待支付', '已支付', '已取消', '已退款']" :key="s" :label="s" :value="s" />
+                </el-select>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <!-- 用户管理：admin -->
+        <el-tab-pane v-if="auth.isAdmin" label="用户管理" name="users">
+          <div class="mb user-filter">
+            <el-select v-model="userRole" placeholder="全部角色" clearable style="width:150px" @change="loadUsers">
+              <el-option label="学生" value="student" /><el-option label="教师" value="teacher" /><el-option label="管理员" value="admin" />
+            </el-select>
+            <el-input v-model="userKeyword" placeholder="用户名/昵称搜索" clearable style="width:220px" @keyup.enter="loadUsers" @clear="loadUsers" />
+            <el-button type="primary" @click="loadUsers">查询</el-button>
+          </div>
+          <el-table :data="users" stripe style="width:100%">
+            <el-table-column prop="username" label="用户名" width="130" />
+            <el-table-column prop="nickname" label="昵称" width="130" />
+            <el-table-column prop="major" label="专业" min-width="120" />
+            <el-table-column label="角色" width="150">
+              <template #default="{ row }">
+                <el-select :model-value="row.role" size="small" style="width:110px" @change="(v) => changeUser(row, { role: v })">
+                  <el-option label="学生" value="student" /><el-option label="教师" value="teacher" /><el-option label="管理员" value="admin" />
+                </el-select>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }">
+                <el-switch :model-value="row.status === 1" @change="(v) => changeUser(row, { status: v ? 1 : 0 })" />
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="120">
+              <template #default="{ row }"><el-button size="small" @click="resetPwd(row)">重置密码</el-button></template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+      </el-tabs>
+    </el-card>
+
+    <!-- 课程编辑弹窗 -->
+    <el-dialog v-model="courseVisible" :title="courseForm.id ? '编辑课程' : '新建课程'" width="min(640px, 94vw)">
+      <el-form :model="courseForm" label-width="86px">
+        <el-form-item label="标题"><el-input v-model="courseForm.title" /></el-form-item>
+        <el-form-item label="类别">
+          <el-select v-model="courseForm.category"><el-option v-for="c in ['理论', '实训', '认证']" :key="c" :label="c" :value="c" /></el-select>
+        </el-form-item>
+        <el-form-item label="技术体系"><el-input v-model="courseForm.tech_system" placeholder="如 AI / 大数据 / 云计算" /></el-form-item>
+        <el-form-item label="技术方向"><el-input v-model="courseForm.direction" placeholder="如 机器学习" /></el-form-item>
+        <el-form-item label="等级">
+          <el-select v-model="courseForm.level"><el-option v-for="c in ['入门', '进阶', '高级']" :key="c" :label="c" :value="c" /></el-select>
+        </el-form-item>
+        <el-form-item label="讲师">
+          <el-select v-model="courseForm.teacher_id" placeholder="选择讲师">
+            <el-option v-for="t in teachers" :key="t.id" :label="t.name" :value="t.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="免费">
+          <el-switch v-model="courseForm.is_free" />
+          <el-input-number v-if="!courseForm.is_free" v-model="courseForm.price" :min="0" :precision="2" style="margin-left:12px" />
+        </el-form-item>
+        <el-form-item label="简介"><el-input v-model="courseForm.intro" type="textarea" :rows="3" /></el-form-item>
+        <el-form-item label="章节">
+          <div class="chapters">
+            <div v-for="(ch, i) in courseForm.chapters" :key="i" class="ch-row">
+              <el-input v-model="ch.title" placeholder="章节标题" />
+              <el-input-number v-model="ch.duration_minutes" :min="0" controls-position="right" placeholder="分钟" />
+              <el-button type="danger" link @click="courseForm.chapters.splice(i, 1)">删除</el-button>
+            </div>
+            <el-button link type="primary" @click="courseForm.chapters.push({ title: '', sort: courseForm.chapters.length + 1, duration_minutes: 0 })">+ 添加章节</el-button>
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="courseVisible = false">取消</el-button>
+        <el-button type="primary" @click="saveCourse">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 讲师编辑弹窗 -->
+    <el-dialog v-model="teacherVisible" :title="teacherForm.id ? '编辑讲师' : '新建讲师'" width="min(520px, 94vw)">
+      <el-form :model="teacherForm" label-width="80px">
+        <el-form-item label="姓名"><el-input v-model="teacherForm.name" /></el-form-item>
+        <el-form-item label="职称"><el-input v-model="teacherForm.title" /></el-form-item>
+        <el-form-item label="机构"><el-input v-model="teacherForm.org" /></el-form-item>
+        <el-form-item label="简介"><el-input v-model="teacherForm.bio" type="textarea" :rows="3" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="teacherVisible = false">取消</el-button>
+        <el-button type="primary" @click="saveTeacher">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 职位编辑弹窗 -->
+    <el-dialog v-model="jobVisible" :title="jobForm.id ? '编辑职位' : '新建职位'" width="min(600px, 94vw)">
+      <el-form :model="jobForm" label-width="86px">
+        <el-form-item label="职位名"><el-input v-model="jobForm.title" /></el-form-item>
+        <el-form-item label="公司"><el-input v-model="jobForm.company_name" /></el-form-item>
+        <el-form-item label="公司介绍"><el-input v-model="jobForm.company_intro" type="textarea" :rows="2" /></el-form-item>
+        <el-form-item label="分类"><el-input v-model="jobForm.category" placeholder="如 后端开发" /></el-form-item>
+        <el-form-item label="城市"><el-input v-model="jobForm.city" /></el-form-item>
+        <el-form-item label="薪资"><el-input v-model="jobForm.salary" placeholder="如 200-300元/天" /></el-form-item>
+        <el-form-item label="岗位职责"><el-input v-model="jobForm.duties" type="textarea" :rows="3" /></el-form-item>
+        <el-form-item label="任职要求"><el-input v-model="jobForm.requirements" type="textarea" :rows="3" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="jobVisible = false">取消</el-button>
+        <el-button type="primary" @click="saveJob">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 申请审核弹窗 -->
+    <el-dialog v-model="reviewVisible" title="审核职位申请" width="min(480px, 94vw)">
+      <el-form label-width="80px">
+        <el-form-item label="结论">
+          <el-radio-group v-model="reviewForm.status">
+            <el-radio value="通过">通过</el-radio>
+            <el-radio value="拒绝">拒绝</el-radio>
+            <el-radio value="待定">待定</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="评语"><el-input v-model="reviewForm.review_remark" type="textarea" :rows="3" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="reviewVisible = false">取消</el-button>
+        <el-button type="primary" @click="saveReview">提交审核</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup>
+import { onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { adminApi, courseApi, jobApi } from '../api'
+import { useAuthStore } from '../store/auth'
+
+// 登录状态仓库，用于按管理员/教师角色控制页签与按钮可见范围
+const auth = useAuthStore()
+// 当前激活的管理页签，默认课程管理
+const tab = ref('courses')
+// 各管理列表数据：课程、讲师、职位、职位申请、订单、用户
+const courses = ref([])
+const teachers = ref([])
+const jobs = ref([])
+const applications = ref([])
+const orders = ref([])
+const users = ref([])
+// 订单状态筛选、用户角色筛选与用户搜索关键词
+const orderStatus = ref('')
+const userRole = ref('')
+const userKeyword = ref('')
+
+// 加载课程列表（含已下架课程，最多 100 条）供课程管理与上下架操作
+async function loadCourses() {
+  const res = await courseApi.list({ include_offline: true, size: 100 })
+  courses.value = res.items || []
+}
+// 加载讲师列表
+async function loadTeachers() { teachers.value = await adminApi.listTeachers() }
+// 加载职位列表（含已下架职位，最多 100 条）
+async function loadJobs() {
+  const res = await jobApi.list({ include_offline: true, size: 100 })
+  jobs.value = res.items || []
+}
+// 加载职位申请列表供审核
+async function loadApplications() { applications.value = await adminApi.listApplications() }
+// 加载订单列表，有状态筛选时才带 status 参数
+async function loadOrders() { orders.value = await adminApi.listOrders(orderStatus.value ? { status: orderStatus.value } : {}) }
+// 按角色与关键词筛选加载用户列表，未选的筛选条件不传给后端
+async function loadUsers() {
+  const p = {}
+  if (userRole.value) p.role = userRole.value
+  if (userKeyword.value) p.keyword = userKeyword.value
+  users.value = await adminApi.listUsers(p)
+}
+
+// ---- 课程 ----
+// 课程编辑弹窗显隐与课程表单（id 为空表示新建，chapters 为章节编辑列表）
+const courseVisible = ref(false)
+const courseForm = reactive({ id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', is_free: true, price: 0, intro: '', teacher_id: null, chapters: [] })
+
+// 打开课程弹窗：传入行数据则回填为编辑（章节不回填、置空），不传则初始化新建表单并默认选第一位讲师、预置一个空章节
+function openCourse(row) {
+  Object.assign(courseForm, row
+    ? { id: row.id, title: row.title, category: row.category, tech_system: row.tech_system || '', direction: row.direction || '', level: row.level || '入门', is_free: row.is_free, price: row.price, intro: row.intro || '', teacher_id: row.teacher_id, chapters: [] }
+    : { id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', is_free: true, price: 0, intro: '', teacher_id: teachers.value[0]?.id || null, chapters: [{ title: '', sort: 1, duration_minutes: 0 }] })
+  courseVisible.value = true
+}
+
+// 保存课程：校验标题与讲师必填，过滤无标题章节并重排序号后，按有无 id 走更新或新建，成功后刷新列表
+async function saveCourse() {
+  if (!courseForm.title || !courseForm.teacher_id) return ElMessage.warning('标题和讲师必填')
+  const payload = { ...courseForm, chapters: courseForm.chapters.filter((c) => c.title).map((c, i) => ({ ...c, sort: i + 1 })) }
+  delete payload.id
+  if (courseForm.id) await courseApi.update(courseForm.id, payload)
+  else await courseApi.create(payload)
+  ElMessage.success('已保存')
+  courseVisible.value = false
+  loadCourses()
+}
+
+// 切换课程上下架状态（上架 1 / 下架 0），成功后刷新列表
+async function shelfCourse(row) {
+  const res = await adminApi.shelfCourse(row.id, row.status === 1 ? 0 : 1)
+  ElMessage.success(res.msg)
+  loadCourses()
+}
+
+// 删除课程：二次确认后删除并刷新列表
+async function removeCourse(row) {
+  await ElMessageBox.confirm(`确认删除课程「${row.title}」？`, '提示', { type: 'warning' })
+  await courseApi.remove(row.id)
+  ElMessage.success('已删除')
+  loadCourses()
+}
+
+// ---- 讲师 ----
+// 讲师编辑弹窗显隐与讲师表单（id 为空表示新建）
+const teacherVisible = ref(false)
+const teacherForm = reactive({ id: null, name: '', title: '', org: '', bio: '' })
+
+// 打开讲师弹窗：传入行数据则回填为编辑，不传则初始化空表单新建
+function openTeacher(row) {
+  Object.assign(teacherForm, row ? { ...row } : { id: null, name: '', title: '', org: '', bio: '' })
+  teacherVisible.value = true
+}
+
+// 保存讲师：校验姓名必填后，按有无 id 走更新或新建，成功后刷新讲师列表
+async function saveTeacher() {
+  if (!teacherForm.name) return ElMessage.warning('姓名必填')
+  const payload = { name: teacherForm.name, title: teacherForm.title, org: teacherForm.org, bio: teacherForm.bio }
+  if (teacherForm.id) await adminApi.updateTeacher(teacherForm.id, payload)
+  else await adminApi.createTeacher(payload)
+  ElMessage.success('已保存')
+  teacherVisible.value = false
+  loadTeachers()
+}
+
+// 删除讲师：二次确认后删除并刷新列表
+async function removeTeacher(row) {
+  await ElMessageBox.confirm(`确认删除讲师「${row.name}」？`, '提示', { type: 'warning' })
+  await adminApi.removeTeacher(row.id)
+  ElMessage.success('已删除')
+  loadTeachers()
+}
+
+// ---- 职位 ----
+// 职位编辑弹窗显隐与职位表单（id 为空表示新建）
+const jobVisible = ref(false)
+const jobForm = reactive({ id: null, title: '', company_name: '', company_intro: '', category: '', city: '', salary: '', duties: '', requirements: '' })
+
+// 打开职位弹窗：传入行数据则回填为编辑，不传则初始化空表单新建
+function openJob(row) {
+  Object.assign(jobForm, row ? { ...row } : { id: null, title: '', company_name: '', company_intro: '', category: '', city: '', salary: '', duties: '', requirements: '' })
+  jobVisible.value = true
+}
+
+// 保存职位：校验职位名与公司必填，剔除 id/状态/创建时间等非提交字段后，按有无 id 走更新或新建，成功后刷新列表
+async function saveJob() {
+  if (!jobForm.title || !jobForm.company_name) return ElMessage.warning('职位名和公司必填')
+  const payload = { ...jobForm }
+  delete payload.id
+  delete payload.status
+  delete payload.created_at
+  if (jobForm.id) await jobApi.update(jobForm.id, payload)
+  else await jobApi.create(payload)
+  ElMessage.success('已保存')
+  jobVisible.value = false
+  loadJobs()
+}
+
+// 切换职位上下架状态（上架 1 / 下架 0），成功后刷新列表
+async function shelfJob(row) {
+  const res = await adminApi.shelfJob(row.id, row.status === 1 ? 0 : 1)
+  ElMessage.success(res.msg)
+  loadJobs()
+}
+
+// 删除职位：二次确认后删除并刷新列表
+async function removeJob(row) {
+  await ElMessageBox.confirm(`确认删除职位「${row.title}」？`, '提示', { type: 'warning' })
+  await jobApi.remove(row.id)
+  ElMessage.success('已删除')
+  loadJobs()
+}
+
+// ---- 申请审核 ----
+// 申请审核弹窗显隐与审核表单（申请 ID、审核结论与评语）
+const reviewVisible = ref(false)
+const reviewForm = reactive({ id: null, status: '通过', review_remark: '' })
+
+// 打开审核弹窗：回填该申请；原状态为待审核时结论默认预选“通过”，否则回填原结论与评语
+function openReview(row) {
+  Object.assign(reviewForm, { id: row.id, status: row.status === '待审核' ? '通过' : row.status, review_remark: row.review_remark || '' })
+  reviewVisible.value = true
+}
+
+// 提交审核结论与评语，成功后关弹窗并刷新申请列表
+async function saveReview() {
+  await adminApi.reviewApplication(reviewForm.id, { status: reviewForm.status, review_remark: reviewForm.review_remark })
+  ElMessage.success('审核已提交')
+  reviewVisible.value = false
+  loadApplications()
+}
+
+// ---- 订单 / 用户 ----
+// 修改订单状态，成功后刷新订单列表
+async function changeOrderStatus(row, status) {
+  await adminApi.updateOrder(row.id, status)
+  ElMessage.success('订单状态已更新')
+  loadOrders()
+}
+
+// 修改用户：以该行现有字段为基础合并本次变更（角色或启停状态），提交后刷新用户列表
+async function changeUser(row, patch) {
+  const payload = { nickname: row.nickname, major: row.major, role: row.role, status: row.status, email: row.email, phone: row.phone, ...patch }
+  await adminApi.updateUser(row.id, payload)
+  ElMessage.success('已更新')
+  loadUsers()
+}
+
+// 重置用户密码：弹窗输入新密码（默认预填 123456）后提交重置接口
+async function resetPwd(row) {
+  const { value } = await ElMessageBox.prompt(`为用户「${row.username}」设置新密码`, '重置密码', { inputValue: '123456' })
+  await adminApi.resetPassword(row.id, value)
+  ElMessage.success('密码已重置')
+}
+
+// 页面挂载时加载课程、讲师、职位；申请、订单、用户仅管理员可见，故仅管理员才额外加载
+onMounted(() => {
+  loadCourses()
+  loadTeachers()
+  loadJobs()
+  if (auth.isAdmin) {
+    loadApplications()
+    loadOrders()
+    loadUsers()
+  }
+})
+</script>
+
+<style scoped>
+.mb { margin-bottom: 12px; }
+.user-filter { display: flex; gap: 10px; flex-wrap: wrap; }
+.chapters { width: 100%; }
+.ch-row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+.ch-row .el-input { flex: 1; }
+</style>

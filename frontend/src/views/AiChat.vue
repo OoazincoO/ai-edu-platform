@@ -1,0 +1,144 @@
+<!-- 页面用途：AI 智能答疑，多轮对话问答，可关联课程上下文，左侧可新建会话并切换查看历史会话 -->
+<template>
+  <div class="page">
+    <el-alert :type="source === 'llm' ? 'success' : 'warning'" :closable="false" show-icon style="margin-bottom:12px"
+      :title="source === 'llm' ? '当前模式：真实大模型（llm）' : '当前模式：规则模拟（rule-mock）— 未配置大模型 Key 时由后端按课程上下文与关键词规则生成回答，配置 LLM_API_KEY 后自动切换真实大模型'" />
+    <el-row :gutter="12">
+      <el-col :xs="24" :sm="7">
+        <el-card>
+          <template #header>历史会话</template>
+          <el-button type="primary" style="width:100%;margin-bottom:10px" @click="newSession">+ 新会话</el-button>
+          <el-empty v-if="sessions.length === 0" description="暂无历史会话" :image-size="60" />
+          <div v-for="s in sessions" :key="s.session_id" class="session-item"
+               :class="{ active: s.session_id === sessionId }" @click="openSession(s)">
+            <div class="s-title">{{ s.title || '未命名会话' }}</div>
+            <div class="s-meta">{{ s.message_count }} 条消息 · {{ fmtTime(s.updated_at) }}</div>
+          </div>
+        </el-card>
+      </el-col>
+      <el-col :xs="24" :sm="17">
+        <el-card>
+          <template #header>
+            <div class="chat-head">
+              <span>智能答疑</span>
+              <el-select v-model="courseId" clearable placeholder="选择关联课程（可选）" style="width:260px" @change="newSession">
+                <el-option v-for="c in courses" :key="c.id" :label="c.title" :value="c.id" />
+              </el-select>
+            </div>
+          </template>
+          <div ref="msgBox" class="msg-box">
+            <el-empty v-if="messages.length === 0" description="输入问题开始提问，可结合所选课程上下文多轮追问" />
+            <div v-for="(m, i) in messages" :key="i" class="msg-row" :class="m.role">
+              <el-avatar :size="30">{{ m.role === 'user' ? '我' : 'AI' }}</el-avatar>
+              <div class="bubble">{{ m.content }}</div>
+            </div>
+            <div v-if="loading" class="msg-row assistant">
+              <el-avatar :size="30">AI</el-avatar>
+              <div class="bubble">正在思考…</div>
+            </div>
+          </div>
+          <div class="input-row">
+            <el-input v-model="question" type="textarea" :rows="2" placeholder="例如：什么是梯度下降？可继续追问「那它和过拟合有什么关系？」"
+                      @keydown.enter.exact.prevent="send" />
+            <el-button type="primary" :loading="loading" @click="send">发送</el-button>
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
+  </div>
+</template>
+
+<script setup>
+import { nextTick, onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { aiApi, courseApi } from '../api'
+
+// 关联课程下拉选项
+const courses = ref([])
+// 历史会话列表
+const sessions = ref([])
+// 当前会话的消息列表（user 提问 / assistant 回答）
+const messages = ref([])
+// 输入框中的待发送问题
+const question = ref('')
+// 选中的关联课程 ID，可空（不带课程上下文提问）
+const courseId = ref(null)
+// 当前会话 ID，新会话时为空，首轮问答后由后端返回并续用以实现多轮上下文
+const sessionId = ref(null)
+// 提问请求进行中状态
+const loading = ref(false)
+// 后端回答来源标记：llm 真实大模型 / rule-mock 规则模拟，用于顶部模式提示
+const source = ref('rule-mock')
+// 消息滚动容器引用，用于发送/回复后自动滚到底部
+const msgBox = ref(null)
+
+// 把后端时间字符串格式化为「年-月-日 时:分」展示
+function fmtTime(t) { return t ? String(t).replace('T', ' ').slice(0, 16) : '' }
+
+// 等待 DOM 更新后把消息区滚动到底部，显示最新消息
+async function scrollDown() {
+  await nextTick()
+  if (msgBox.value) msgBox.value.scrollTop = msgBox.value.scrollHeight
+}
+
+// 加载历史会话列表
+async function loadSessions() { sessions.value = await aiApi.qaSessions() }
+
+// 新建会话：清空当前会话 ID 与消息，下一条提问将开启新会话
+function newSession() {
+  sessionId.value = null
+  messages.value = []
+}
+
+// 打开一条历史会话：加载其详情并回填会话 ID、关联课程与全部消息
+async function openSession(s) {
+  const detail = await aiApi.qaSessionDetail(s.session_id)
+  sessionId.value = s.session_id
+  courseId.value = detail.course_id
+  messages.value = detail.messages
+  scrollDown()
+}
+
+// 发送问题：先把问题追加到消息区，再带会话 ID 与关联课程请求答疑，成功后追加回答并刷新历史会话列表
+async function send() {
+  const q = question.value.trim()
+  if (!q) return
+  messages.value.push({ role: 'user', content: q })
+  question.value = ''
+  loading.value = true
+  scrollDown()
+  try {
+    const res = await aiApi.qa({ question: q, course_id: courseId.value, session_id: sessionId.value })
+    sessionId.value = res.session_id
+    source.value = res.source
+    messages.value.push({ role: 'assistant', content: res.answer })
+    await loadSessions()
+  } catch (e) {
+    ElMessage.error('答疑请求失败')
+  } finally {
+    loading.value = false
+    scrollDown()
+  }
+}
+
+// 页面挂载时加载关联课程选项与历史会话列表
+onMounted(async () => {
+  const res = await courseApi.list({ size: 100 })
+  courses.value = res.items
+  await loadSessions()
+})
+</script>
+
+<style scoped>
+.chat-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+.msg-box { height: 420px; overflow-y: auto; padding: 6px; }
+.msg-row { display: flex; gap: 8px; margin-bottom: 12px; }
+.msg-row.user { flex-direction: row-reverse; }
+.bubble { max-width: 78%; background: #f4f4f5; border-radius: 8px; padding: 9px 12px; white-space: pre-wrap; line-height: 1.6; font-size: 14px; }
+.msg-row.user .bubble { background: #409eff; color: #fff; }
+.input-row { display: flex; gap: 8px; margin-top: 10px; align-items: flex-end; }
+.session-item { padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+.session-item:hover, .session-item.active { background: #ecf5ff; }
+.s-title { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-meta { font-size: 12px; color: #909399; }
+</style>

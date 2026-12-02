@@ -1,0 +1,334 @@
+"""接口数据模型模块：定义全部请求入参与响应出参的 Pydantic 模型。
+
+本文件是 FastAPI + SQLAlchemy 后端（端口 8001，默认 SQLite）的
+接口契约层：以 In 结尾的类是请求体（FastAPI 自动按它校验类型与
+必填项），以 Out 结尾的类是响应体（带 from_attributes 配置，可直接
+从 ORM 对象转换）。命名与 models.py 的表一一对应：用户、讲师、课程、
+职位、投递，以及 AI 答疑/学习路径/作业批改、数字人面试、通知与
+社区问答。系统包含 admin / teacher / student 三种角色，权限不在
+本层判断、由路由结合 security 校验；AI 请求的响应经 llm_client 调用
+大模型生成、失败时回退规则模拟。
+"""
+from datetime import datetime
+from typing import List, Optional
+
+from pydantic import BaseModel, ConfigDict
+
+
+# ---- 用户 ----
+class RegisterIn(BaseModel):
+    """注册请求：用户名与密码必填，其余个人资料选填；密码只在此入参出现，后端哈希后入库，任何 Out 模型都不回传密码。"""
+    username: str
+    password: str
+    nickname: Optional[str] = None
+    major: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+
+
+class LoginIn(BaseModel):
+    """登录请求：用户名 + 明文密码，后端校验哈希通过后签发 JWT。"""
+    username: str
+    password: str
+
+
+class PasswordIn(BaseModel):
+    """修改密码请求：必须同时给出旧密码（先校验本人身份）与新密码。"""
+    old_password: str
+    new_password: str
+
+
+class ProfileIn(BaseModel):
+    """修改个人资料请求：全部选填，只更新前端实际传入的字段。"""
+    nickname: Optional[str] = None
+    avatar_url: Optional[str] = None
+    major: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+
+
+class UserOut(BaseModel):
+    """用户响应：对外展示的用户信息，故意不包含 password_hash 等敏感字段。"""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    username: str
+    nickname: Optional[str] = None
+    avatar_url: Optional[str] = None
+    major: Optional[str] = None
+    role: str
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    status: int
+    created_at: Optional[datetime] = None
+
+
+class UserAdminIn(BaseModel):
+    """管理员编辑用户请求：可改角色与启用状态（status），是普通用户 ProfileIn 不能碰的字段，故单独成一个仅管理员接口用的模型。"""
+    nickname: Optional[str] = None
+    major: Optional[str] = None
+    role: str = "student"
+    status: int = 1
+    email: Optional[str] = None
+    phone: Optional[str] = None
+
+
+class ResetPasswordIn(BaseModel):
+    """管理员重置密码请求：不传新密码时默认重置为 123456，重置后应提醒用户尽快自行修改。"""
+    new_password: str = "123456"
+
+
+# ---- 讲师 ----
+class TeacherIn(BaseModel):
+    """讲师新建/编辑请求：name 必填，user_id 选填（绑定登录账号时才传）。"""
+    name: str
+    title: Optional[str] = None
+    org: Optional[str] = None
+    bio: Optional[str] = None
+    avatar_url: Optional[str] = None
+    user_id: Optional[int] = None
+
+
+class TeacherOut(TeacherIn):
+    """讲师响应：复用 TeacherIn 的全部字段，仅多返回数据库主键 id。"""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+
+
+# ---- 课程 ----
+class ChapterIn(BaseModel):
+    """章节新建/编辑请求：嵌套在 CourseIn.chapters 中随课程一并提交。"""
+    title: str
+    sort: int = 1
+    duration_minutes: int = 0
+
+
+class ChapterOut(ChapterIn):
+    """章节响应：多返回章节 id 与所属课程 course_id。"""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    course_id: int
+
+
+class CourseIn(BaseModel):
+    """课程新建/编辑请求：teacher_id 必填，chapters 可随课程一并提交章节列表（默认空列表）。"""
+    title: str
+    category: str  # 理论/实训/认证
+    tech_system: Optional[str] = None
+    direction: Optional[str] = None
+    level: str = "入门"
+    is_free: bool = True
+    price: float = 0
+    cover_url: Optional[str] = None
+    intro: Optional[str] = None
+    teacher_id: int
+    chapters: List[ChapterIn] = []
+
+
+class CourseOut(BaseModel):
+    """课程响应：除课程自身字段外，teacher_name 是后端按 teacher_id 关联讲师后补的展示字段，不在课程表内。"""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    title: str
+    category: str
+    tech_system: Optional[str] = None
+    direction: Optional[str] = None
+    level: Optional[str] = None
+    is_free: bool
+    price: float
+    cover_url: Optional[str] = None
+    intro: Optional[str] = None
+    teacher_id: int
+    teacher_name: Optional[str] = None
+    learner_count: int
+    rating: float
+    status: int
+    created_at: Optional[datetime] = None
+
+
+class CommentIn(BaseModel):
+    """发表评论请求：正文必填，评分默认 5 分。"""
+    content: str
+    rating: int = 5
+
+
+class CommentOut(BaseModel):
+    """评论响应：nickname 是后端关联评论者后补的展示字段，不在评论表内。"""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    user_id: int
+    course_id: int
+    rating: int
+    content: str
+    created_at: Optional[datetime] = None
+    nickname: Optional[str] = None
+
+
+class ProgressIn(BaseModel):
+    """上报学习进度请求：progress 为当前总进度，后两项选填（续学章节、本次新增时长）。"""
+    progress: float  # 0-100
+    last_chapter_id: Optional[int] = None
+    study_minutes: Optional[int] = None  # 本次新增学习时长
+
+
+class LearnRecordOut(BaseModel):
+    """学习记录响应：course_title 是后端关联课程后补的展示字段，不在学习记录表内。"""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    user_id: int
+    course_id: int
+    last_chapter_id: Optional[int] = None
+    progress: float
+    study_minutes: int
+    status: str
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    course_title: Optional[str] = None
+
+
+class OrderOut(BaseModel):
+    """课程订单响应：course_title 是后端关联课程后补的展示字段，不在订单表内。"""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    order_no: str
+    user_id: int
+    course_id: int
+    amount: float
+    status: str
+    created_at: Optional[datetime] = None
+    paid_at: Optional[datetime] = None
+    course_title: Optional[str] = None
+
+
+class OrderStatusIn(BaseModel):
+    """修改订单状态请求：只传目标状态，合法流转由路由层按订单当前状态判断。"""
+    status: str  # 待支付/已支付/已取消/已退款
+
+
+# ---- 职位 ----
+class JobIn(BaseModel):
+    """职位新建/编辑请求：职位名与公司名必填，公司简介、分类、城市、薪资、职责、要求均选填。"""
+    title: str
+    company_name: str
+    company_intro: Optional[str] = None
+    category: Optional[str] = None
+    city: Optional[str] = None
+    salary: Optional[str] = None
+    duties: Optional[str] = None
+    requirements: Optional[str] = None
+
+
+class JobOut(JobIn):
+    """职位响应：复用 JobIn 字段，多返回 id、上下架 status 与发布时间。"""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    status: int
+    created_at: Optional[datetime] = None
+
+
+class ApplyIn(BaseModel):
+    """投递职位请求：简历文本与简历文件地址二选一或都传，均可为空由路由层决定是否放行。"""
+    resume_text: Optional[str] = None
+    resume_url: Optional[str] = None
+
+
+class ApplicationOut(BaseModel):
+    """投递记录响应：job_title 与 company_name 是后端关联职位后补的展示字段，不在投递表内。"""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    user_id: int
+    job_id: int
+    resume_text: Optional[str] = None
+    resume_url: Optional[str] = None
+    status: str
+    review_remark: Optional[str] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    job_title: Optional[str] = None
+    company_name: Optional[str] = None
+
+
+class ReviewIn(BaseModel):
+    """审核投递请求：给出审核结论状态与可选备注，写入投递记录的 status/review_remark。"""
+    status: str  # 通过/拒绝/待定
+    review_remark: Optional[str] = None
+
+
+class ShelfIn(BaseModel):
+    """上下架请求：课程与职位共用，只传目标 status。"""
+    status: int  # 1 上架 / 0 下架
+
+
+# ---- AI 学习助手（阶段 C）----
+class QAIn(BaseModel):
+    """AI 答疑请求：question 必填；course_id 选填（带上则结合该课程上下文答疑），session_id 选填（多轮对话时回传以延续上下文）。"""
+    question: str
+    course_id: Optional[int] = None
+    session_id: Optional[str] = None
+
+
+class LearningPathIn(BaseModel):
+    """AI 学习路径请求：给出目标方向、当前水平与期望周数，由 AI 生成分阶段学习路径（失败时回退规则模拟）。"""
+    goal: str  # 目标方向 / 目标职位或技能，如「AI 工程师」「机器学习」
+    level: str = "入门"  # 当前水平：入门/进阶/高级
+    weeks: int = 8  # 期望周期（周），仅用于阶段时长提示
+
+
+class GradeIn(BaseModel):
+    """AI 作业批改请求：题目描述 + 学生代码文本，language 默认 Python，批改结果由 AI 给出（失败时回退规则模拟）。"""
+    problem: str  # 题目描述
+    code: str  # 代码文本（前端粘贴或读取 .py/.txt 文件内容后传入）
+    language: str = "Python"
+
+
+# ---- 数字人 AI 面试（阶段 D，基础层）----
+class InterviewStartIn(BaseModel):
+    """开启 AI 面试请求：job_id 与 direction 二选一确定出题方向（优先按关联职位，其次按自由方向）。"""
+    job_id: Optional[int] = None  # 关联职位时按职位方向出题
+    direction: Optional[str] = None  # 无职位时按方向出题，如「后端开发」「AI算法」
+
+
+class InterviewAnswerIn(BaseModel):
+    """提交面试回答请求：用 session_id 定位进行中的面试记录，再附本轮回答内容。"""
+    session_id: str  # 面试会话 id（即 edu_interview_record 记录 id 的字符串形式）
+    answer: str
+
+
+# ---- 学习提醒 / 站内通知（阶段 E）----
+class NotificationOut(BaseModel):
+    """站内通知响应：直接对应通知表字段，is_read 供前端显示未读标记。"""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    user_id: int
+    type: str
+    title: str
+    content: Optional[str] = None
+    is_read: bool
+    created_at: Optional[datetime] = None
+
+
+# ---- 学习社区（阶段 E）----
+class QAPostIn(BaseModel):
+    """社区发帖请求：标题与正文必填，course_id 选填（帖子可不关联课程）。"""
+    title: str
+    content: str
+    course_id: Optional[int] = None
+
+
+class QAReplyIn(BaseModel):
+    """社区回复请求：只需正文，父帖由 URL 中的帖子 id 定位，回复记录的 parent_id 指向它。"""
+    content: str
+
+
+class QAPostOut(BaseModel):
+    """社区帖子响应：nickname/course_title 为关联补的展示字段，reply_count 为后端统计的回复数，均不在帖子表内。"""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    user_id: int
+    course_id: Optional[int] = None
+    parent_id: Optional[int] = None
+    title: Optional[str] = None
+    content: str
+    created_at: Optional[datetime] = None
+    nickname: Optional[str] = None
+    course_title: Optional[str] = None
+    reply_count: int = 0

@@ -1,0 +1,439 @@
+"""课程模块（路由前缀 /api/courses）。
+
+负责课程的浏览与管理全流程：课程列表多维筛选/搜索/排序/分页、
+筛选项取值、课程详情（含目录、讲师、评论及当前用户的收藏与学习状态）、
+课程增删改（teacher/admin，删除仅 admin）、收藏切换、
+开始学习/选课（免费课直接建学习记录，付费课先建待支付订单）、
+模拟支付、学习进度更新与课程评论（评论后重算课程平均分）。
+另含「我的」系列：我的学习记录、我的订单、我的收藏课程。
+"""
+import uuid
+from datetime import datetime
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import (Comment, Course, CourseChapter, CourseOrder, Favorite,
+                      LearnRecord, Teacher, User)
+from ..schemas import (ChapterOut, CommentIn, CommentOut, CourseIn, CourseOut,
+                       LearnRecordOut, OrderOut, ProgressIn)
+from ..security import get_current_user, get_optional_user, require_roles
+
+router = APIRouter(prefix="/api/courses", tags=["课程"])
+# 权限依赖快捷方式：课程的写操作（新建/修改）放行教师与管理员
+teacher_or_admin = require_roles("teacher", "admin")
+
+
+def course_out(c: Course) -> CourseOut:
+    """辅助函数：把 Course 模型转成对外输出结构，并补上讲师姓名。
+
+    CourseOut 本身没有讲师姓名（只有 teacher_id），前端列表/详情需要展示
+    讲师名，故在此从关联对象 c.teacher 上取值回填；无讲师时为 None。
+    """
+    out = CourseOut.model_validate(c)
+    out.teacher_name = c.teacher.name if c.teacher else None
+    return out
+
+
+def get_course_or_404(db: Session, course_id: int) -> Course:
+    """辅助函数：按 id 取课程，取不到统一抛 404「课程不存在」。
+
+    供详情、修改、收藏、选课等多个接口复用，保证不存在时的报错口径一致。
+    """
+    c = db.get(Course, course_id)
+    if not c:
+        raise HTTPException(status_code=404, detail="课程不存在")
+    return c
+
+
+@router.get("", response_model=dict)
+def list_courses(
+    category: Optional[str] = None,
+    tech_system: Optional[str] = None,
+    direction: Optional[str] = None,
+    level: Optional[str] = None,
+    is_free: Optional[bool] = None,
+    keyword: Optional[str] = None,
+    sort_by: str = Query("created_at", pattern="^(created_at|learner_count|rating)$"),
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    include_offline: bool = False,
+    db: Session = Depends(get_db),
+    user: Optional[User] = Depends(get_optional_user),
+):
+    """课程列表：多维筛选 + 排序（上架时间/报名人数/评分）+ 搜索（课程名/讲师名）。
+    默认只看上架课程；admin/teacher 带 include_offline=true 可看全部。
+
+    接口：GET /api/courses
+    权限：公开（登录与否均可；登录信息仅用于判断能否看下架课程）。
+    参数：category/tech_system/direction/level/is_free 多维筛选，keyword 按
+    课程名或讲师名模糊搜索，sort_by 排序字段，page/size 分页。
+    返回：{"total", "page", "size", "items"}，items 为 CourseOut 列表。
+    """
+    q = db.query(Course)
+    # 数据范围控制：普通访客/学生只能看上架课程（status==1）；
+    # 只有 admin/teacher 且显式传 include_offline=true 时才放行下架课程
+    if not (include_offline and user and user.role in ("admin", "teacher")):
+        q = q.filter(Course.status == 1)
+    if category:
+        q = q.filter(Course.category == category)
+    if tech_system:
+        q = q.filter(Course.tech_system == tech_system)
+    if direction:
+        q = q.filter(Course.direction == direction)
+    if level:
+        q = q.filter(Course.level == level)
+    if is_free is not None:
+        q = q.filter(Course.is_free == is_free)
+    if keyword:
+        q = q.outerjoin(Teacher).filter(
+            or_(Course.title.like(f"%{keyword}%"), Teacher.name.like(f"%{keyword}%")))
+    total = q.count()
+    col = {"created_at": Course.created_at, "learner_count": Course.learner_count,
+           "rating": Course.rating}[sort_by]
+    items = (q.order_by(col.desc())
+             .offset((page - 1) * size).limit(size).all())
+    return {"total": total, "page": page, "size": size,
+            "items": [course_out(c) for c in items]}
+
+
+# 接口：GET /api/courses/filters —— 公开
+@router.get("/filters")
+def course_filters(db: Session = Depends(get_db)):
+    """前端筛选下拉用：已有的体系/方向/等级取值。
+
+    权限：公开。返回值全部来自数据库现有课程的去重取值，
+    保证下拉选项与实际数据一致，不写死枚举。
+    返回：{"categories", "tech_systems", "directions", "levels"} 四组取值列表。
+    """
+    # 内部小工具：取某列的全部不重复非空值并排序
+    def vals(col):
+        return sorted({r[0] for r in db.query(col).distinct().all() if r[0]})
+    return {
+        "categories": vals(Course.category),
+        "tech_systems": vals(Course.tech_system),
+        "directions": vals(Course.direction),
+        "levels": vals(Course.level),
+    }
+
+
+# 接口：GET /api/courses/my/learning —— 需登录
+@router.get("/my/learning", response_model=list[LearnRecordOut])
+def my_learning(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """我的学习记录（按最近学习时间倒序）。
+
+    权限：需登录；数据范围严格限定当前用户（按 user_id 过滤）。
+    返回：LearnRecordOut 列表，额外回填课程标题 course_title。
+    """
+    recs = (db.query(LearnRecord).filter(LearnRecord.user_id == user.id)
+            .order_by(LearnRecord.updated_at.desc()).all())
+    out = []
+    for r in recs:
+        o = LearnRecordOut.model_validate(r)
+        o.course_title = r.course.title if r.course else None
+        out.append(o)
+    return out
+
+
+# 接口：GET /api/courses/my/orders —— 需登录
+@router.get("/my/orders", response_model=list[OrderOut])
+def my_orders(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """我的课程订单（按下单时间倒序）。
+
+    权限：需登录；数据范围严格限定当前用户（按 user_id 过滤）。
+    返回：OrderOut 列表，额外回填课程标题 course_title。
+    """
+    orders = (db.query(CourseOrder).filter(CourseOrder.user_id == user.id)
+              .order_by(CourseOrder.created_at.desc()).all())
+    out = []
+    for o in orders:
+        x = OrderOut.model_validate(o)
+        x.course_title = o.course.title if o.course else None
+        out.append(x)
+    return out
+
+
+# 接口：GET /api/courses/my/favorites —— 需登录
+@router.get("/my/favorites", response_model=list[CourseOut])
+def my_favorite_courses(user: User = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    """我收藏的课程列表（按收藏时间倒序）。
+
+    权限：需登录；只查当前用户 target_type="course" 的收藏，
+    再逐条取课程；课程已被删除的收藏会被过滤掉。
+    返回：CourseOut 列表。
+    """
+    favs = (db.query(Favorite)
+            .filter(Favorite.user_id == user.id, Favorite.target_type == "course")
+            .order_by(Favorite.created_at.desc()).all())
+    return [course_out(c) for c in
+            (db.get(Course, f.target_id) for f in favs) if c]
+
+
+@router.get("/{course_id}")
+def course_detail(course_id: int, db: Session = Depends(get_db),
+                  user: Optional[User] = Depends(get_optional_user)):
+    """课程详情：简介/目录/讲师/评分与评论列表 + 当前用户收藏与学习状态。
+
+    接口：GET /api/courses/{course_id}
+    权限：公开；登录后（可选登录态）额外返回当前用户对本课的收藏状态
+    is_favorite 与学习记录 learn_record（数据范围限定当前用户）。
+    返回：{"course", "teacher", "chapters", "comments",
+    "is_favorite", "learn_record"}；课程不存在返回 404。
+    """
+    c = get_course_or_404(db, course_id)
+    comments = (db.query(Comment).filter(Comment.course_id == course_id)
+                .order_by(Comment.created_at.desc()).all())
+    comment_out = []
+    for cm in comments:
+        o = CommentOut.model_validate(cm)
+        o.nickname = cm.user.nickname or cm.user.username if cm.user else None
+        comment_out.append(o)
+    result = {
+        "course": course_out(c),
+        "teacher": ({"id": c.teacher.id, "name": c.teacher.name, "title": c.teacher.title,
+                     "org": c.teacher.org, "bio": c.teacher.bio,
+                     "avatar_url": c.teacher.avatar_url} if c.teacher else None),
+        "chapters": [ChapterOut.model_validate(ch) for ch in c.chapters],
+        "comments": comment_out,
+        "is_favorite": False,
+        "learn_record": None,
+    }
+    if user:
+        result["is_favorite"] = db.query(Favorite).filter(
+            Favorite.user_id == user.id, Favorite.target_type == "course",
+            Favorite.target_id == course_id).first() is not None
+        rec = db.query(LearnRecord).filter(
+            LearnRecord.user_id == user.id,
+            LearnRecord.course_id == course_id).first()
+        if rec:
+            result["learn_record"] = LearnRecordOut.model_validate(rec)
+    return result
+
+
+# 接口：POST /api/courses —— teacher 或 admin
+@router.post("")
+def create_course(body: CourseIn, db: Session = Depends(get_db),
+                  _: User = Depends(teacher_or_admin)):
+    """新建课程（含章节目录）。
+
+    权限：teacher 或 admin。参数：body 为 CourseIn（含 chapters 章节列表）。
+    讲师必须真实存在（teacher_id 无效返回 400）；免费课价格强制归零，
+    避免「免费但带价」的脏数据。返回：新建课程的 CourseOut。
+    """
+    if not db.get(Teacher, body.teacher_id):
+        raise HTTPException(status_code=400, detail="讲师不存在")
+    c = Course(
+        title=body.title, category=body.category, tech_system=body.tech_system,
+        direction=body.direction, level=body.level, is_free=body.is_free,
+        price=0 if body.is_free else body.price, cover_url=body.cover_url,
+        intro=body.intro, teacher_id=body.teacher_id,
+    )
+    db.add(c)
+    # 先 flush 拿到课程自增 id，章节要靠这个 id 关联；课程与章节最后一次 commit 同事务落库
+    db.flush()
+    for ch in body.chapters:
+        db.add(CourseChapter(course_id=c.id, title=ch.title, sort=ch.sort,
+                             duration_minutes=ch.duration_minutes))
+    db.commit()
+    db.refresh(c)
+    return course_out(c)
+
+
+# 接口：PUT /api/courses/{course_id} —— teacher 或 admin
+@router.put("/{course_id}")
+def update_course(course_id: int, body: CourseIn, db: Session = Depends(get_db),
+                  _: User = Depends(teacher_or_admin)):
+    """修改课程基本信息；传了 chapters 时整表替换章节目录。
+
+    权限：teacher 或 admin。免费课价格同样强制归零。
+    章节替换策略：先删旧章节再按请求体重建（请求体不带 chapters 时不动目录）。
+    返回：更新后的 CourseOut；课程不存在返回 404。
+    """
+    c = get_course_or_404(db, course_id)
+    for f in ("title", "category", "tech_system", "direction", "level",
+              "is_free", "cover_url", "intro", "teacher_id"):
+        setattr(c, f, getattr(body, f))
+    c.price = 0 if body.is_free else body.price
+    if body.chapters:
+        db.query(CourseChapter).filter(CourseChapter.course_id == c.id).delete()
+        for ch in body.chapters:
+            db.add(CourseChapter(course_id=c.id, title=ch.title, sort=ch.sort,
+                                 duration_minutes=ch.duration_minutes))
+    db.commit()
+    db.refresh(c)
+    return course_out(c)
+
+
+# 接口：DELETE /api/courses/{course_id} —— 仅 admin（教师可改不可删）
+@router.delete("/{course_id}")
+def delete_course(course_id: int, db: Session = Depends(get_db),
+                  _: User = Depends(require_roles("admin"))):
+    """删除课程。
+
+    权限：仅管理员。返回：{"msg": "已删除"}；课程不存在返回 404。
+    """
+    c = get_course_or_404(db, course_id)
+    db.delete(c)
+    db.commit()
+    return {"msg": "已删除"}
+
+
+# 接口：POST /api/courses/{course_id}/favorite —— 需登录
+@router.post("/{course_id}/favorite")
+def favorite_course(course_id: int, user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """收藏/取消收藏切换（toggle）：已收藏则取消，未收藏则新增。
+
+    权限：需登录；收藏记录归属当前用户。课程不存在返回 404。
+    返回：{"is_favorite": bool, "msg": ...} 表示切换后的状态。
+    """
+    get_course_or_404(db, course_id)
+    fav = db.query(Favorite).filter(
+        Favorite.user_id == user.id, Favorite.target_type == "course",
+        Favorite.target_id == course_id).first()
+    if fav:
+        db.delete(fav)
+        db.commit()
+        return {"is_favorite": False, "msg": "已取消收藏"}
+    db.add(Favorite(user_id=user.id, target_type="course", target_id=course_id))
+    db.commit()
+    return {"is_favorite": True, "msg": "已收藏"}
+
+
+@router.post("/{course_id}/start")
+def start_learning(course_id: int, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """开始学习/选课：免费课直接生成学习记录；付费课生成待支付订单，
+    支付完成（模拟支付接口）后再生成学习记录。重复开始返回已有记录/订单。
+
+    接口：POST /api/courses/{course_id}/start
+    权限：需登录；学习记录/订单均归属当前用户。
+    状态与去重：课程已下架返回 400；已有学习记录直接返回（幂等，不重复建）；
+    付费课已有待支付订单时复用该订单，不重复下单。
+    返回：{"type": "learning", "learn_record": ...} 或
+    {"type": "order", "order": ..., "msg": ...}，前端按 type 分流。
+    """
+    c = get_course_or_404(db, course_id)
+    if c.status != 1:
+        raise HTTPException(status_code=400, detail="课程已下架")
+    rec = db.query(LearnRecord).filter(
+        LearnRecord.user_id == user.id, LearnRecord.course_id == course_id).first()
+    if rec:
+        return {"type": "learning", "learn_record": LearnRecordOut.model_validate(rec)}
+    if c.is_free:
+        rec = LearnRecord(user_id=user.id, course_id=course_id)
+        c.learner_count += 1
+        db.add(rec)
+        db.commit()
+        db.refresh(rec)
+        return {"type": "learning", "learn_record": LearnRecordOut.model_validate(rec)}
+    order = db.query(CourseOrder).filter(
+        CourseOrder.user_id == user.id, CourseOrder.course_id == course_id,
+        CourseOrder.status == "待支付").first()
+    if not order:
+        order = CourseOrder(
+            order_no="EDU" + datetime.now().strftime("%Y%m%d%H%M%S") + uuid.uuid4().hex[:4].upper(),
+            user_id=user.id, course_id=course_id, amount=c.price)
+        db.add(order)
+        db.commit()
+        db.refresh(order)
+    return {"type": "order", "order": OrderOut.model_validate(order),
+            "msg": "付费课程，请先完成支付"}
+
+
+@router.post("/orders/{order_id}/pay")
+def pay_order(order_id: int, user: User = Depends(get_current_user),
+              db: Session = Depends(get_db)):
+    """模拟支付：置订单已支付并生成学习记录（真实支付渠道接入后替换此处）。
+
+    接口：POST /api/courses/orders/{order_id}/pay
+    权限：需登录，且订单必须属于当前用户——他人的订单一律按 404 处理，
+    不泄露订单是否存在。状态流转：待支付 → 已支付，同时生成学习记录并
+    给课程报名人数 +1；已支付订单重复调用直接返回（幂等）；
+    已取消/已退款等其他状态返回 400 不可支付。
+    """
+    order = db.get(CourseOrder, order_id)
+    # 归属校验与不存在合并处理：不是自己的订单与不存在统一 404
+    if not order or order.user_id != user.id:
+        raise HTTPException(status_code=404, detail="订单不存在")
+    if order.status == "已支付":
+        return {"msg": "订单已支付"}
+    if order.status != "待支付":
+        raise HTTPException(status_code=400, detail=f"订单状态为{order.status}，不可支付")
+    order.status = "已支付"
+    order.paid_at = datetime.now()
+    rec = db.query(LearnRecord).filter(
+        LearnRecord.user_id == user.id,
+        LearnRecord.course_id == order.course_id).first()
+    if not rec:
+        db.add(LearnRecord(user_id=user.id, course_id=order.course_id))
+        course = db.get(Course, order.course_id)
+        if course:
+            course.learner_count += 1
+    db.commit()
+    return {"msg": "支付成功，已开始学习"}
+
+
+# 接口：PUT /api/courses/{course_id}/progress —— 需登录
+@router.put("/{course_id}/progress", response_model=LearnRecordOut)
+def update_progress(course_id: int, body: ProgressIn,
+                    user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """更新学习进度。
+
+    权限：需登录；只更新当前用户自己的学习记录（查不到记录返回 404，
+    表示尚未选课）。参数：body 为 ProgressIn（progress 0-100、
+    可选 last_chapter_id 最近学到的章节、可选 study_minutes 本次新增时长）。
+    计算口径：study_minutes 是增量累加而非覆盖；进度状态流转——
+    progress>=100 置「已完成」，否则置「学习中」。
+    返回：更新后的 LearnRecordOut。
+    """
+    rec = db.query(LearnRecord).filter(
+        LearnRecord.user_id == user.id, LearnRecord.course_id == course_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="尚未开始学习该课程")
+    if not 0 <= body.progress <= 100:
+        raise HTTPException(status_code=400, detail="进度须在 0-100 之间")
+    rec.progress = body.progress
+    if body.last_chapter_id is not None:
+        rec.last_chapter_id = body.last_chapter_id
+    if body.study_minutes:
+        rec.study_minutes += body.study_minutes
+    rec.status = "已完成" if body.progress >= 100 else "学习中"
+    db.commit()
+    db.refresh(rec)
+    return rec
+
+
+# 接口：POST /api/courses/{course_id}/comments —— 需登录
+@router.post("/{course_id}/comments", response_model=CommentOut)
+def post_comment(course_id: int, body: CommentIn,
+                 user: User = Depends(get_current_user),
+                 db: Session = Depends(get_db)):
+    """发表课程评论并打分。
+
+    权限：需登录。参数：body 为 CommentIn（rating 须在 1-5，content 内容）。
+    评分计算：评论落库后立即重算该课程全部评论的平均分（保留 1 位小数）
+    回写到课程 rating 字段，列表/详情展示的评分因此始终是最新均值。
+    返回：新建评论的 CommentOut（回填评论人昵称）；课程不存在 404。
+    """
+    c = get_course_or_404(db, course_id)
+    if not 1 <= body.rating <= 5:
+        raise HTTPException(status_code=400, detail="评分须在 1-5 之间")
+    cm = Comment(user_id=user.id, course_id=course_id,
+                 rating=body.rating, content=body.content)
+    db.add(cm)
+    # 先 flush 让新评论进入本次查询范围，再全量重算平均分（与提交同事务）
+    db.flush()
+    ratings = [r[0] for r in db.query(Comment.rating)
+               .filter(Comment.course_id == course_id).all()]
+    c.rating = round(sum(ratings) / len(ratings), 1) if ratings else 0
+    db.commit()
+    db.refresh(cm)
+    out = CommentOut.model_validate(cm)
+    out.nickname = user.nickname or user.username
+    return out

@@ -1,0 +1,23 @@
+// 文件用途：前端应用入口，创建 Vue 应用并挂载 Pinia 状态管理、路由和 Element Plus 组件库
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+import ElementPlus from 'element-plus'
+import 'element-plus/dist/index.css'
+import * as ElementPlusIconsVue from '@element-plus/icons-vue'
+import App from './App.vue'
+import router from './router'
+
+// 创建以 App 为根组件的 Vue 应用实例
+const app = createApp(App)
+// 遍历并全局注册全部 Element Plus 图标组件，使各页面可直接按组件名使用图标
+for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
+  app.component(key, component)
+}
+// 安装 Pinia 状态管理插件
+app.use(createPinia())
+// 安装路由插件
+app.use(router)
+// 安装 Element Plus 组件库插件
+app.use(ElementPlus)
+// 将应用挂载到页面中 id 为 app 的元素上
+app.mount('#app')

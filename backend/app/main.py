@@ -1,0 +1,47 @@
+"""应用入口模块：创建 FastAPI 应用、挂载全部路由并在启动时建表与灌种子数据。
+
+本文件是 FastAPI + SQLAlchemy 后端（端口 8001）的启动入口：导入各业务
+路由（认证、课程、职位、后台、AI、通知、社区）统一注册到 app 上；
+启动事件中按 models 定义自动建表（默认 SQLite），再调用 seed 写入
+演示数据（种子数据幂等，见 seed.py）。系统包含 admin / teacher /
+student 三种角色，AI 功能经 llm_client 调用大模型、失败时回退规则模拟。
+"""
+from fastapi import FastAPI
+
+from .database import Base, SessionLocal, engine
+from .routers import admin, ai, auth, community, courses, jobs, notifications
+from .seed import seed
+
+app = FastAPI(title="智慧教育平台 + AI 学习助手", version="0.2.0")
+
+# 集中挂载各业务路由：每个路由模块自带前缀与权限校验，这里只做注册，不做逻辑
+for r in (auth, courses, jobs, admin, ai, notifications, community):
+    app.include_router(r.router)
+
+
+@app.on_event("startup")
+def on_startup():
+    """应用启动钩子：先建表，再灌种子数据。
+
+    create_all 只创建尚不存在的表，不会改动已有表结构；seed 内部会
+    判断用户表是否为空，为空才写入，因此重复启动不会重复灌数据。
+    这里手动开一个会话给 seed 用，用完在 finally 中关闭，避免泄漏。
+    """
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        seed(db)
+    finally:
+        db.close()
+
+
+@app.get("/")
+def root():
+    """根路径探活兼导航：返回服务名、文档地址与状态，不查数据库。"""
+    return {"name": "智慧教育平台后端", "docs": "/docs", "status": "ok"}
+
+
+@app.get("/health")
+def health():
+    """健康检查接口：供部署/监控探活用，固定返回 ok，不查数据库。"""
+    return {"status": "ok"}

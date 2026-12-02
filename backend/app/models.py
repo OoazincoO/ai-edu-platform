@@ -1,0 +1,260 @@
+"""ORM 模型模块：定义教育平台的全部数据库表结构。
+
+本文件是 FastAPI + SQLAlchemy 后端（端口 8001，默认 SQLite）的
+数据层：每个类对应一张 edu_ 前缀的表，涵盖用户、讲师、课程、章节、
+订单、学习记录、收藏、评论、职位、投递，以及 AI 答疑日志、AI 面试
+记录、站内通知与社区问答帖。系统包含 admin / teacher / student
+三种角色（存于 User.role），AI 功能经 llm_client 调用大模型、失败
+时回退规则模拟，本模块只定义结构与关系，不写业务逻辑。
+"""
+from datetime import datetime
+
+from sqlalchemy import (Boolean, Column, DateTime, Float, ForeignKey, Integer,
+                        String, Text, UniqueConstraint)
+from sqlalchemy.orm import relationship
+
+from .database import Base
+
+
+def now():
+    """统一的当前时间生成函数，供各模型的创建时间/更新时间默认值调用。
+
+    返回值：本地当前 datetime。用函数而非 datetime.now() 直接量作默认值，
+    是为了让每行在插入时才取当时时间，而不是模块加载时固定一个值。
+    """
+    return datetime.now()
+
+
+class User(Base):
+    """用户表：平台所有登录账号，学生、教师、管理员共用一张表靠 role 区分。
+
+    权限校验（security.require_roles）与数据范围过滤都依据 role 字段；
+    status 为 1 表示启用、非 1 表示禁用，禁用账号即使令牌未过期也会被
+    get_current_user 拒绝。
+    """
+    __tablename__ = "edu_user"
+    id = Column(Integer, primary_key=True)  # 主键，用户唯一 id，JWT 的 sub 即此值
+    username = Column(String(50), unique=True, nullable=False, index=True)  # 登录名，全局唯一并建索引加速登录查询
+    password_hash = Column(String(255), nullable=False)  # 密码哈希（PBKDF2，见 security.hash_password），绝不存明文
+    nickname = Column(String(50))  # 昵称/展示名
+    avatar_url = Column(String(255))  # 头像图片地址
+    major = Column(String(100))  # 专业
+    role = Column(String(20), nullable=False, default="student")  # student/teacher/admin
+    phone = Column(String(30))  # 手机号
+    email = Column(String(100))  # 邮箱
+    status = Column(Integer, default=1)  # 账号状态：1 启用 / 0 禁用
+    created_at = Column(DateTime, default=now)  # 注册时间
+
+
+class Teacher(Base):
+    """讲师表：课程讲师的展示资料，与登录账号 User 分开存放。
+
+    一名讲师可以没有登录账号（user_id 可空，如外部合作讲师），也可以
+    绑定一个 role=teacher 的账号；课程通过 teacher_id 挂到讲师名下。
+    """
+    __tablename__ = "edu_teacher"
+    id = Column(Integer, primary_key=True)  # 主键
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=True)  # 关联登录账号，可空
+    name = Column(String(50), nullable=False)  # 讲师姓名（展示用）
+    title = Column(String(50))  # 职称
+    org = Column(String(100))  # 所属院校/机构
+    bio = Column(Text)  # 个人简介
+    avatar_url = Column(String(255))  # 头像图片地址
+    courses = relationship("Course", back_populates="teacher")  # 该讲师开设的全部课程（反向关系）
+
+
+class Course(Base):
+    """课程表：平台课程的主表，含分类、定价、讲师与上下架状态。
+
+    category/tech_system/direction/level 是课程发现与 AI 学习路径推荐
+    的筛选维度；status 控制上下架，下架课程不应再出现在学生端列表中。
+    chapters 关系带级联删除：删课程时其章节一并删除，避免孤儿数据。
+    """
+    __tablename__ = "edu_course"
+    id = Column(Integer, primary_key=True)  # 主键
+    title = Column(String(150), nullable=False)  # 课程标题
+    category = Column(String(20), nullable=False)  # 理论/实训/认证
+    tech_system = Column(String(50))  # 技术体系: AI/大数据/云计算/软件工程...
+    direction = Column(String(50))  # 技术方向: 机器学习/云原生...
+    level = Column(String(20), default="入门")  # 入门/进阶/高级
+    is_free = Column(Boolean, default=True)  # 是否免费课程
+    price = Column(Float, default=0)  # 价格（元），免费课程为 0
+    cover_url = Column(String(255))  # 封面图片地址
+    intro = Column(Text)  # 课程简介
+    teacher_id = Column(Integer, ForeignKey("edu_teacher.id"), nullable=False)  # 授课讲师，必填
+    learner_count = Column(Integer, default=0)  # 累计学习人数（冗余计数，避免每次聚合统计）
+    rating = Column(Float, default=0)  # 综合评分（评论均分冗余维护）
+    status = Column(Integer, default=1)  # 1 上架 / 0 下架
+    created_at = Column(DateTime, default=now)  # 上架时间
+    teacher = relationship("Teacher", back_populates="courses")  # 授课讲师对象
+    chapters = relationship("CourseChapter", back_populates="course",
+                            cascade="all, delete-orphan", order_by="CourseChapter.sort")  # 章节列表，始终按 sort 排序返回
+
+
+class CourseChapter(Base):
+    """课程章节表：一门课程的目录条目，按 sort 决定先后顺序。"""
+    __tablename__ = "edu_course_chapter"
+    id = Column(Integer, primary_key=True)  # 主键，学习记录的 last_chapter_id 指向它
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=False)  # 所属课程
+    title = Column(String(150), nullable=False)  # 章节标题
+    sort = Column(Integer, default=1)  # 排序序号，越小越靠前
+    duration_minutes = Column(Integer, default=0)  # 预计学习时长（分钟）
+    course = relationship("Course", back_populates="chapters")  # 所属课程对象
+
+
+class CourseOrder(Base):
+    """课程订单表：学生购买付费课程的订单记录。
+
+    本项目为课程演示，支付状态由业务接口流转（待支付→已支付等），
+    paid_at 记录实际支付时间，未支付时为空。
+    """
+    __tablename__ = "edu_course_order"
+    id = Column(Integer, primary_key=True)  # 主键
+    order_no = Column(String(40), unique=True, nullable=False)  # 业务订单号，全局唯一，供展示与对账
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 下单学生
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=False)  # 购买的课程
+    amount = Column(Float, default=0)  # 订单金额（元），下单时按课程价格快照写入
+    status = Column(String(20), default="待支付")  # 待支付/已支付/已取消/已退款
+    created_at = Column(DateTime, default=now)  # 下单时间
+    paid_at = Column(DateTime, nullable=True)  # 支付完成时间，未支付为空
+    course = relationship("Course")  # 所购课程对象
+
+
+class LearnRecord(Base):
+    """学习记录表：一个学生在一门课程上的进度，一人一课只允许一条。
+
+    唯一约束 uq_learn_user_course 保证同一学生对同一课程只有一条记录，
+    再次学习时更新该记录的进度而非新建，这是进度接口幂等更新的依据。
+    """
+    __tablename__ = "edu_learn_record"
+    __table_args__ = (UniqueConstraint("user_id", "course_id", name="uq_learn_user_course"),)
+    id = Column(Integer, primary_key=True)  # 主键
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 学习的学生
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=False)  # 学习的课程
+    last_chapter_id = Column(Integer, ForeignKey("edu_course_chapter.id"), nullable=True)  # 上次学到的章节，用于续学定位，未开始时为空
+    progress = Column(Float, default=0)  # 0-100
+    study_minutes = Column(Integer, default=0)  # 累计学习时长（分钟）
+    status = Column(String(20), default="学习中")  # 学习中/已完成
+    created_at = Column(DateTime, default=now)  # 首次开始学习时间
+    updated_at = Column(DateTime, default=now, onupdate=now)  # 最近更新时间，每次 update 自动刷新
+    course = relationship("Course")  # 对应课程对象
+
+
+class Favorite(Base):
+    """收藏：课程/职位多态。
+
+    同一用户对同一对象只能收藏一次：唯一约束 uq_fav_user_target
+    从数据库层防重复收藏，重复提交会触发完整性错误而非产生两条记录。
+    """
+    __tablename__ = "edu_favorite"
+    __table_args__ = (UniqueConstraint("user_id", "target_type", "target_id",
+                                       name="uq_fav_user_target"),)
+    id = Column(Integer, primary_key=True)  # 主键
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 收藏的学生
+    target_type = Column(String(20), nullable=False)  # course/job
+    target_id = Column(Integer, nullable=False)  # 被收藏对象的主键；因是多态关联，不设外键，靠 target_type 区分去哪张表查
+    created_at = Column(DateTime, default=now)  # 收藏时间
+
+
+class Comment(Base):
+    """课程评论表：学生对课程的评分与文字评价，评分会汇总到 Course.rating。"""
+    __tablename__ = "edu_comment"
+    id = Column(Integer, primary_key=True)  # 主键
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 评论的学生
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=False)  # 被评论的课程
+    rating = Column(Integer, default=5)  # 1-5
+    content = Column(Text, nullable=False)  # 评论正文
+    created_at = Column(DateTime, default=now)  # 评论时间
+    user = relationship("User")  # 评论者对象，用于展示昵称
+
+
+class Job(Base):
+    """公司信息并入职位字段（company_name / company_intro）。
+
+    职位表：就业模块的招聘职位，本项目不单设公司表，公司名称与简介
+    直接冗余在职位行上。status 控制上下架，AI 面试可按职位方向出题。
+    """
+    __tablename__ = "edu_job"
+    id = Column(Integer, primary_key=True)  # 主键
+    title = Column(String(150), nullable=False)  # 职位名称
+    company_name = Column(String(150), nullable=False)  # 招聘公司名称
+    company_intro = Column(Text)  # 公司简介
+    category = Column(String(50))  # 职位分类: 后端开发/AI算法/数据/云计算/前端/测试...
+    city = Column(String(50))  # 工作城市
+    salary = Column(String(50))  # 薪资描述（字符串，如「200-300元/天」，不做数值计算）
+    duties = Column(Text)  # 岗位职责
+    requirements = Column(Text)  # 任职要求
+    status = Column(Integer, default=1)  # 1 上架 / 0 下架
+    created_at = Column(DateTime, default=now)  # 发布时间
+
+
+class JobApplication(Base):
+    """职位投递表：学生对某个职位的投递与审核状态。
+
+    唯一约束 uq_apply_user_job 保证同一学生对同一职位只能投递一次，
+    防止重复投递；审核结果写入 status 与 review_remark。
+    """
+    __tablename__ = "edu_job_application"
+    __table_args__ = (UniqueConstraint("user_id", "job_id", name="uq_apply_user_job"),)
+    id = Column(Integer, primary_key=True)  # 主键
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 投递的学生
+    job_id = Column(Integer, ForeignKey("edu_job.id"), nullable=False)  # 投递的职位
+    resume_text = Column(Text)  # 简历文本
+    resume_url = Column(String(255))  # 简历文件 URL
+    status = Column(String(20), default="待审核")  # 待审核/待定/通过/拒绝
+    review_remark = Column(String(255))  # 审核备注（审核人填写）
+    created_at = Column(DateTime, default=now)  # 投递时间
+    updated_at = Column(DateTime, default=now, onupdate=now)  # 最近更新时间（审核时自动刷新）
+    job = relationship("Job")  # 所投职位对象
+    user = relationship("User")  # 投递学生对象
+
+
+class AIChatLog(Base):
+    """AI 答疑多轮对话日志（阶段 C 使用，本轮先建表）。"""
+    __tablename__ = "edu_ai_chat_log"
+    id = Column(Integer, primary_key=True)  # 主键
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 提问的学生
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=True)  # 提问所关联的课程，可空（通用答疑时为空）
+    session_id = Column(String(64), index=True)  # 会话 id：同一轮多轮对话共享此值并建索引，按它聚合还原上下文
+    role = Column(String(20), nullable=False)  # user/assistant
+    content = Column(Text, nullable=False)  # 本条消息正文（问题或 AI 回答）
+    created_at = Column(DateTime, default=now)  # 消息时间，按它排序还原对话顺序
+
+
+class InterviewRecord(Base):
+    """数字人 AI 面试记录（阶段 D 使用，本轮先建表）。"""
+    __tablename__ = "edu_interview_record"
+    id = Column(Integer, primary_key=True)  # 主键；其字符串形式同时被 schemas 用作面试 session_id
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 参加面试的学生
+    job_id = Column(Integer, ForeignKey("edu_job.id"), nullable=True)  # 关联职位（按方向出题时为空）
+    status = Column(String(20), default="进行中")  # 进行中/已完成
+    score = Column(Float, nullable=True)  # 面试总分，面试完成评分后才有值
+    report_text = Column(Text)  # AI 生成的面试评价报告文本
+    qa_json = Column(Text)  # 问答过程 JSON 字符串
+    created_at = Column(DateTime, default=now)  # 面试开始时间
+
+
+class Notification(Base):
+    """站内通知（阶段 E 学习提醒使用，本轮先建表）。"""
+    __tablename__ = "edu_notification"
+    id = Column(Integer, primary_key=True)  # 主键
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 接收通知的用户（通知按用户隔离，只能看自己的）
+    type = Column(String(30), default="系统")  # 系统/课程更新/计划到期
+    title = Column(String(150), nullable=False)  # 通知标题
+    content = Column(Text)  # 通知正文
+    is_read = Column(Boolean, default=False)  # 是否已读，未读计数按它统计
+    created_at = Column(DateTime, default=now)  # 通知生成时间
+
+
+class QAPost(Base):
+    """学习社区问答帖（阶段 E 使用，本轮先建表；parent_id 自引用表示回复）。"""
+    __tablename__ = "edu_qa_post"
+    id = Column(Integer, primary_key=True)  # 主键
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 发帖/回复的用户
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=True)  # 关联课程，可空（与课程无关的帖子）
+    parent_id = Column(Integer, ForeignKey("edu_qa_post.id"), nullable=True)  # 父帖 id：为空表示主帖，非空表示对该帖的回复（自引用实现一层回复结构）
+    title = Column(String(150))  # 帖子标题，回复通常为空
+    content = Column(Text, nullable=False)  # 帖子/回复正文
+    created_at = Column(DateTime, default=now)  # 发帖时间
+    user = relationship("User")  # 发帖人对象，用于展示昵称
+    course = relationship("Course")  # 关联课程对象，用于展示课程名

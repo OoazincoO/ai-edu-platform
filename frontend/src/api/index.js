@@ -1,0 +1,91 @@
+// 文件用途：按业务模块汇总全站后端接口调用，页面只调用这里的方法，不直接拼接接口地址
+import http from './http'
+
+// 认证与个人资料接口：注册、登录、当前用户、资料与密码维护
+export const authApi = {
+  register: (data) => http.post('/auth/register', data),
+  login: (username, password) => http.post('/auth/login', { username, password }),
+  me: () => http.get('/auth/me'),
+  updateProfile: (data) => http.put('/auth/profile', data),
+  changePassword: (data) => http.put('/auth/password', data)
+}
+
+// 课程接口：课程列表与筛选、详情、增删改、收藏、开始学习、订单支付、进度、评论及我的课程数据
+export const courseApi = {
+  list: (params) => http.get('/courses', { params }),
+  filters: () => http.get('/courses/filters'),
+  detail: (id) => http.get(`/courses/${id}`),
+  create: (data) => http.post('/courses', data),
+  update: (id, data) => http.put(`/courses/${id}`, data),
+  remove: (id) => http.delete(`/courses/${id}`),
+  toggleFavorite: (id) => http.post(`/courses/${id}/favorite`),
+  start: (id) => http.post(`/courses/${id}/start`),
+  payOrder: (orderId) => http.post(`/courses/orders/${orderId}/pay`),
+  updateProgress: (id, data) => http.put(`/courses/${id}/progress`, data),
+  comment: (id, data) => http.post(`/courses/${id}/comments`, data),
+  myLearning: () => http.get('/courses/my/learning'),
+  myOrders: () => http.get('/courses/my/orders'),
+  myFavorites: () => http.get('/courses/my/favorites')
+}
+
+// 职位接口：职位列表与分类、详情、增删改、收藏、投递申请及我的申请与收藏
+export const jobApi = {
+  list: (params) => http.get('/jobs', { params }),
+  categories: () => http.get('/jobs/categories'),
+  detail: (id) => http.get(`/jobs/${id}`),
+  create: (data) => http.post('/jobs', data),
+  update: (id, data) => http.put(`/jobs/${id}`, data),
+  remove: (id) => http.delete(`/jobs/${id}`),
+  toggleFavorite: (id) => http.post(`/jobs/${id}/favorite`),
+  apply: (id, data) => http.post(`/jobs/${id}/apply`, data),
+  myApplications: () => http.get('/jobs/my/applications'),
+  myFavorites: () => http.get('/jobs/my/favorites')
+}
+
+// AI 助手接口：智能答疑与会话、学习路径、作业批改、学习报告，以及数字人面试的开始、作答、报告与历史
+export const aiApi = {
+  qa: (data) => http.post('/ai/qa', data),
+  qaSessions: () => http.get('/ai/qa/sessions'),
+  qaSessionDetail: (sessionId) => http.get(`/ai/qa/sessions/${sessionId}`),
+  learningPath: (data) => http.post('/ai/learning-path', data),
+  grade: (data) => http.post('/ai/grade', data),
+  report: (period) => http.get('/ai/report', { params: { period } }),
+  interviewStart: (data) => http.post('/ai/interview/start', data),
+  interviewAnswer: (data) => http.post('/ai/interview/answer', data),
+  interviewReport: (sessionId) => http.get(`/ai/interview/${sessionId}/report`),
+  interviewHistory: () => http.get('/ai/interview/history')
+}
+
+// 通知接口：通知列表、手动扫描生成提醒、单条已读与全部已读
+export const notificationApi = {
+  list: (params) => http.get('/notifications', { params }),
+  generate: () => http.post('/notifications/generate'),
+  read: (id) => http.put(`/notifications/${id}/read`),
+  readAll: () => http.put('/notifications/read-all')
+}
+
+// 学习社区接口：帖子列表、发帖、帖子详情、回复与删帖
+export const communityApi = {
+  listPosts: (params) => http.get('/community/posts', { params }),
+  createPost: (data) => http.post('/community/posts', data),
+  detail: (id) => http.get(`/community/posts/${id}`),
+  reply: (id, content) => http.post(`/community/posts/${id}/reply`, { content }),
+  remove: (id) => http.delete(`/community/posts/${id}`)
+}
+
+// 后台管理接口：讲师与用户管理、重置密码、课程与职位上下架、订单状态与职位申请审核
+export const adminApi = {
+  listTeachers: () => http.get('/admin/teachers'),
+  createTeacher: (data) => http.post('/admin/teachers', data),
+  updateTeacher: (id, data) => http.put(`/admin/teachers/${id}`, data),
+  removeTeacher: (id) => http.delete(`/admin/teachers/${id}`),
+  listUsers: (params) => http.get('/admin/users', { params }),
+  updateUser: (id, data) => http.put(`/admin/users/${id}`, data),
+  resetPassword: (id, new_password) => http.post(`/admin/users/${id}/reset-password`, { new_password }),
+  shelfCourse: (id, status) => http.put(`/admin/courses/${id}/shelf`, { status }),
+  listOrders: (params) => http.get('/admin/orders', { params }),
+  updateOrder: (id, status) => http.put(`/admin/orders/${id}`, { status }),
+  shelfJob: (id, status) => http.put(`/admin/jobs/${id}/shelf`, { status }),
+  listApplications: (params) => http.get('/admin/applications', { params }),
+  reviewApplication: (id, data) => http.put(`/admin/applications/${id}/review`, data)
+}

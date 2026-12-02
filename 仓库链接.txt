@@ -1,0 +1,6 @@
+项目2（面向教育平台的智能体开发 · 个人全量版）代码仓库
+平台：华为云 CodeArts Repo（华南区 codehub-cn-south-1）
+仓库名：pythonAIpractice-edu-agent
+仓库链接：https://codehub-cn-south-1.devcloud.huaweicloud.com/ed5a03bdc2f94022bbece70b0554831e/pythonAIpractice-edu-agent.git
+创建时间：2026-12-02（大哥本人创建）
+推送安排：待项目2优化包完成（审计→逐条修复提交→测试→打包）后，由大哥本人在自己电脑上解压仓库包并 git push；小吉米环境出网受限无法代推，HTTPS 密码不经过聊天。

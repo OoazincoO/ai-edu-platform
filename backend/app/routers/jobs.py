@@ -1,0 +1,248 @@
+"""实习就业模块（路由前缀 /api/jobs）。
+
+负责职位（实习岗位）的浏览与管理：职位列表筛选/搜索/分页、
+职位分类取值、职位详情（含当前用户的收藏与申请状态）、
+职位增删改（teacher/admin，删除仅 admin）、收藏切换与在线投递申请。
+另含「我的」系列：我的申请记录、我的收藏职位。
+申请的后台审核不在本模块，见 /api/admin/applications。
+"""
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import Favorite, Job, JobApplication, User
+from ..schemas import ApplicationOut, ApplyIn, JobIn, JobOut
+from ..security import get_current_user, get_optional_user, require_roles
+
+router = APIRouter(prefix="/api/jobs", tags=["实习就业"])
+# 权限依赖快捷方式：职位的写操作（新建/修改）放行教师与管理员
+teacher_or_admin = require_roles("teacher", "admin")
+
+
+def get_job_or_404(db: Session, job_id: int) -> Job:
+    """辅助函数：按 id 取职位，取不到统一抛 404「职位不存在」，供多个接口复用。"""
+    j = db.get(Job, job_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="职位不存在")
+    return j
+
+
+def application_out(a: JobApplication) -> ApplicationOut:
+    """辅助函数：把职位申请转成输出结构，并回填职位标题与公司名。
+
+    申请记录本身只存 job_id，前端展示需要职位名/公司名，故从关联对象
+    a.job 上取值；职位已被删除时为 None。本函数也被 admin 模块导入复用。
+    """
+    out = ApplicationOut.model_validate(a)
+    out.job_title = a.job.title if a.job else None
+    out.company_name = a.job.company_name if a.job else None
+    return out
+
+
+@router.get("", response_model=dict)
+def list_jobs(
+    category: Optional[str] = None,
+    keyword: Optional[str] = None,
+    city: Optional[str] = None,
+    sort_by: str = Query("created_at", pattern="^(created_at)$"),
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    include_offline: bool = False,
+    db: Session = Depends(get_db),
+    user: Optional[User] = Depends(get_optional_user),
+):
+    """职位列表：按分类/城市筛选，按岗位名/公司名关键词搜索。
+
+    接口：GET /api/jobs
+    权限：公开（登录与否均可；登录信息仅用于判断能否看下架职位）。
+    参数：category 分类、city 城市、keyword 关键词（岗位名/公司名）、
+    page/size 分页；include_offline 仅对 admin/teacher 生效。
+    返回：{"total", "page", "size", "items"}，items 为 JobOut 列表。
+    """
+    q = db.query(Job)
+    # 数据范围控制：默认只看上架职位（status==1）；
+    # 只有 admin/teacher 且显式传 include_offline=true 时才放行下架职位
+    if not (include_offline and user and user.role in ("admin", "teacher")):
+        q = q.filter(Job.status == 1)
+    if category:
+        q = q.filter(Job.category == category)
+    if city:
+        q = q.filter(Job.city == city)
+    if keyword:
+        q = q.filter(or_(Job.title.like(f"%{keyword}%"),
+                         Job.company_name.like(f"%{keyword}%")))
+    total = q.count()
+    items = (q.order_by(Job.created_at.desc())
+             .offset((page - 1) * size).limit(size).all())
+    return {"total": total, "page": page, "size": size,
+            "items": [JobOut.model_validate(j) for j in items]}
+
+
+# 接口：GET /api/jobs/categories —— 公开
+@router.get("/categories")
+def job_categories(db: Session = Depends(get_db)):
+    """职位分类取值列表（供前端筛选下拉使用）。
+
+    权限：公开。取值来自数据库现有职位的分类去重，不写死枚举。
+    返回：{"categories": [...]}。
+    """
+    rows = db.query(Job.category).distinct().all()
+    return {"categories": sorted({r[0] for r in rows if r[0]})}
+
+
+# 接口：GET /api/jobs/my/applications —— 需登录
+@router.get("/my/applications", response_model=list[ApplicationOut])
+def my_applications(user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """我的职位申请记录（按申请时间倒序）。
+
+    权限：需登录；数据范围严格限定为当前用户自己的申请
+    （按 user_id 过滤），不会看到他人的申请。
+    返回：ApplicationOut 列表（含职位标题、公司名与审核状态）。
+    """
+    apps = (db.query(JobApplication).filter(JobApplication.user_id == user.id)
+            .order_by(JobApplication.created_at.desc()).all())
+    return [application_out(a) for a in apps]
+
+
+# 接口：GET /api/jobs/my/favorites —— 需登录
+@router.get("/my/favorites", response_model=list[JobOut])
+def my_favorite_jobs(user: User = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    """我收藏的职位列表（按收藏时间倒序）。
+
+    权限：需登录；只查当前用户 target_type="job" 的收藏记录，
+    再逐条取职位；职位已被删除的收藏会被过滤掉，不返回空壳。
+    返回：JobOut 列表。
+    """
+    favs = (db.query(Favorite)
+            .filter(Favorite.user_id == user.id, Favorite.target_type == "job")
+            .order_by(Favorite.created_at.desc()).all())
+    return [j for j in (db.get(Job, f.target_id) for f in favs) if j]
+
+
+# 接口：GET /api/jobs/{job_id} —— 公开，登录后附带个人状态
+@router.get("/{job_id}")
+def job_detail(job_id: int, db: Session = Depends(get_db),
+               user: Optional[User] = Depends(get_optional_user)):
+    """职位详情。
+
+    权限：公开。未登录时只返回职位本身，is_favorite=False、
+    my_application=None；登录后额外查当前用户对该职位的收藏状态
+    与本人申请记录（数据范围限定当前用户）。
+    返回：{"job": JobOut, "is_favorite": bool, "my_application": ApplicationOut|None}；
+    职位不存在返回 404。
+    """
+    j = get_job_or_404(db, job_id)
+    result = {"job": JobOut.model_validate(j), "is_favorite": False,
+              "my_application": None}
+    if user:
+        result["is_favorite"] = db.query(Favorite).filter(
+            Favorite.user_id == user.id, Favorite.target_type == "job",
+            Favorite.target_id == job_id).first() is not None
+        app = db.query(JobApplication).filter(
+            JobApplication.user_id == user.id,
+            JobApplication.job_id == job_id).first()
+        if app:
+            result["my_application"] = application_out(app)
+    return result
+
+
+# 接口：POST /api/jobs —— teacher 或 admin
+@router.post("")
+def create_job(body: JobIn, db: Session = Depends(get_db),
+               _: User = Depends(teacher_or_admin)):
+    """新建职位。
+
+    权限：teacher 或 admin。参数：body 为 JobIn（职位全部字段）。
+    返回：新建职位的 JobOut。
+    """
+    j = Job(**body.model_dump())
+    db.add(j)
+    db.commit()
+    db.refresh(j)
+    return JobOut.model_validate(j)
+
+
+# 接口：PUT /api/jobs/{job_id} —— teacher 或 admin
+@router.put("/{job_id}")
+def update_job(job_id: int, body: JobIn, db: Session = Depends(get_db),
+               _: User = Depends(teacher_or_admin)):
+    """修改职位（按请求体字段整体覆盖）。
+
+    权限：teacher 或 admin。返回：更新后的 JobOut；职位不存在返回 404。
+    """
+    j = get_job_or_404(db, job_id)
+    for f, v in body.model_dump().items():
+        setattr(j, f, v)
+    db.commit()
+    db.refresh(j)
+    return JobOut.model_validate(j)
+
+
+# 接口：DELETE /api/jobs/{job_id} —— 仅 admin（比新建/修改更严，教师不能删）
+@router.delete("/{job_id}")
+def delete_job(job_id: int, db: Session = Depends(get_db),
+               _: User = Depends(require_roles("admin"))):
+    """删除职位。
+
+    权限：仅管理员。返回：{"msg": "已删除"}；职位不存在返回 404。
+    """
+    j = get_job_or_404(db, job_id)
+    db.delete(j)
+    db.commit()
+    return {"msg": "已删除"}
+
+
+# 接口：POST /api/jobs/{job_id}/favorite —— 需登录
+@router.post("/{job_id}/favorite")
+def favorite_job(job_id: int, user: User = Depends(get_current_user),
+                 db: Session = Depends(get_db)):
+    """收藏/取消收藏切换（toggle）：已收藏则取消，未收藏则新增。
+
+    权限：需登录；收藏记录归属当前用户。职位不存在返回 404。
+    返回：{"is_favorite": bool, "msg": ...} 表示切换后的状态。
+    """
+    get_job_or_404(db, job_id)
+    fav = db.query(Favorite).filter(
+        Favorite.user_id == user.id, Favorite.target_type == "job",
+        Favorite.target_id == job_id).first()
+    if fav:
+        db.delete(fav)
+        db.commit()
+        return {"is_favorite": False, "msg": "已取消收藏"}
+    db.add(Favorite(user_id=user.id, target_type="job", target_id=job_id))
+    db.commit()
+    return {"is_favorite": True, "msg": "已收藏（感兴趣）"}
+
+
+@router.post("/{job_id}/apply", response_model=ApplicationOut)
+def apply_job(job_id: int, body: ApplyIn,
+              user: User = Depends(get_current_user),
+              db: Session = Depends(get_db)):
+    """在线申请：简历以文本和/或文件 URL 提交；重复申请返回 400。
+
+    接口：POST /api/jobs/{job_id}/apply
+    权限：需登录；申请记录归属当前用户。
+    校验顺序：职位须上架（下架 400）→ 简历文本与链接至少给一个（都空 400）
+    → 同一用户对同一职位只能申请一次（重复 400，去重口径为 user_id+job_id）。
+    返回：新建申请的 ApplicationOut（初始状态待审核，后续由管理员审核）。
+    """
+    j = get_job_or_404(db, job_id)
+    if j.status != 1:
+        raise HTTPException(status_code=400, detail="职位已下架")
+    if not (body.resume_text or body.resume_url):
+        raise HTTPException(status_code=400, detail="请提交简历文本或简历链接")
+    if db.query(JobApplication).filter(
+            JobApplication.user_id == user.id,
+            JobApplication.job_id == job_id).first():
+        raise HTTPException(status_code=400, detail="已申请过该职位，请勿重复申请")
+    a = JobApplication(user_id=user.id, job_id=job_id,
+                       resume_text=body.resume_text, resume_url=body.resume_url)
+    db.add(a)
+    db.commit()
+    db.refresh(a)
+    return application_out(a)

@@ -1,0 +1,289 @@
+"""后台管理模块（路由前缀 /api/admin）。
+
+面向管理员（部分接口放行 teacher）的运营管理接口，涵盖：
+讲师管理（增删改查）、用户管理（筛选/改资料与角色/重置密码）、
+课程上下架、课程订单管理（按状态筛选与改状态）、职位上下架、
+职位申请审核（通过/拒绝/待定）。
+"""
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import Course, CourseOrder, Job, JobApplication, Teacher, User
+from ..schemas import (ApplicationOut, OrderOut, OrderStatusIn,
+                       ResetPasswordIn, ReviewIn, ShelfIn, TeacherIn,
+                       TeacherOut, UserAdminIn, UserOut)
+from ..security import hash_password, require_roles
+from .jobs import application_out
+
+router = APIRouter(prefix="/api/admin", tags=["后台管理"])
+# 权限依赖快捷方式：仅管理员可用的接口统一挂 admin_only，避免逐个接口重复写角色列表
+admin_only = require_roles("admin")
+
+
+# ---- 讲师管理 ----
+# 接口：GET /api/admin/teachers —— 需登录，admin 或 teacher
+@router.get("/teachers", response_model=list[TeacherOut])
+def list_teachers(db: Session = Depends(get_db),
+                  _: User = Depends(require_roles("admin", "teacher"))):
+    """讲师列表：返回全部讲师（无分页）。
+
+    权限：admin 或 teacher（教师端也要选讲师，故放行 teacher）。
+    返回：TeacherOut 列表。
+    """
+    return db.query(Teacher).all()
+
+
+# 接口：POST /api/admin/teachers —— 仅管理员
+@router.post("/teachers", response_model=TeacherOut)
+def create_teacher(body: TeacherIn, db: Session = Depends(get_db),
+                   _: User = Depends(admin_only)):
+    """新建讲师。
+
+    权限：仅管理员。
+    参数：body 为 TeacherIn（讲师资料）。
+    返回：新建讲师的 TeacherOut。
+    """
+    t = Teacher(**body.model_dump())
+    db.add(t)
+    db.commit()
+    db.refresh(t)
+    return t
+
+
+# 接口：PUT /api/admin/teachers/{teacher_id} —— 仅管理员
+@router.put("/teachers/{teacher_id}", response_model=TeacherOut)
+def update_teacher(teacher_id: int, body: TeacherIn, db: Session = Depends(get_db),
+                   _: User = Depends(admin_only)):
+    """修改讲师资料（按请求体字段整体覆盖）。
+
+    权限：仅管理员。
+    参数：路径参数 teacher_id；body 为 TeacherIn。
+    返回：更新后的 TeacherOut；讲师不存在返回 404。
+    """
+    t = db.get(Teacher, teacher_id)
+    if not t:
+        raise HTTPException(status_code=404, detail="讲师不存在")
+    for f, v in body.model_dump().items():
+        setattr(t, f, v)
+    db.commit()
+    db.refresh(t)
+    return t
+
+
+# 接口：DELETE /api/admin/teachers/{teacher_id} —— 仅管理员
+@router.delete("/teachers/{teacher_id}")
+def delete_teacher(teacher_id: int, db: Session = Depends(get_db),
+                   _: User = Depends(admin_only)):
+    """删除讲师。
+
+    权限：仅管理员。
+    返回：{"msg": "已删除"}；讲师不存在返回 404；
+    名下仍有课程时返回 400 拒绝删除（避免课程失去讲师关联）。
+    """
+    t = db.get(Teacher, teacher_id)
+    if not t:
+        raise HTTPException(status_code=404, detail="讲师不存在")
+    # 删除前先查关联：有课程挂在这位讲师名下就不许删
+    if db.query(Course).filter(Course.teacher_id == teacher_id).first():
+        raise HTTPException(status_code=400, detail="该讲师名下有课程，不能删除")
+    db.delete(t)
+    db.commit()
+    return {"msg": "已删除"}
+
+
+# ---- 用户管理 ----
+# 接口：GET /api/admin/users —— 仅管理员
+@router.get("/users", response_model=list[UserOut])
+def list_users(role: Optional[str] = None, keyword: Optional[str] = None,
+               db: Session = Depends(get_db), _: User = Depends(admin_only)):
+    """用户列表：可按角色筛选、按用户名/昵称关键词模糊搜索（无分页，按 id 正序）。
+
+    权限：仅管理员。
+    参数：role 可选角色过滤；keyword 可选关键词。
+    返回：UserOut 列表。
+    """
+    q = db.query(User)
+    if role:
+        q = q.filter(User.role == role)
+    if keyword:
+        q = q.filter(User.username.like(f"%{keyword}%") |
+                     User.nickname.like(f"%{keyword}%"))
+    return q.order_by(User.id).all()
+
+
+# 接口：PUT /api/admin/users/{user_id} —— 仅管理员
+@router.put("/users/{user_id}", response_model=UserOut)
+def update_user(user_id: int, body: UserAdminIn, db: Session = Depends(get_db),
+                _: User = Depends(admin_only)):
+    """管理员修改用户资料，可改昵称/专业/角色/状态（启禁用）/邮箱/电话。
+
+    权限：仅管理员（改角色与禁用账号是管理员专属能力，与 auth 的自助改资料区分）。
+    参数：路径参数 user_id；body 为 UserAdminIn，只更新非 None 的字段。
+    返回：更新后的 UserOut；用户不存在 404，角色不在
+    student/teacher/admin 三种之内返回 400。
+    """
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    # 角色是权限体系的根，写入前必须白名单校验，防止脏数据造出未知角色
+    if body.role not in ("student", "teacher", "admin"):
+        raise HTTPException(status_code=400, detail="角色不合法")
+    for f in ("nickname", "major", "role", "status", "email", "phone"):
+        v = getattr(body, f)
+        if v is not None:
+            setattr(u, f, v)
+    db.commit()
+    db.refresh(u)
+    return u
+
+
+# 接口：POST /api/admin/users/{user_id}/reset-password —— 仅管理员
+@router.post("/users/{user_id}/reset-password")
+def reset_password(user_id: int, body: ResetPasswordIn,
+                   db: Session = Depends(get_db), _: User = Depends(admin_only)):
+    """管理员重置密码（忘记密码的兜底通道）。
+    TODO: 邮件找回自助流程后续接入邮件服务后补。
+
+    权限：仅管理员。与 auth 的自助改密不同，这里不需要校验原密码，
+    是用户彻底忘记密码时的兜底通道。新密码同样只存哈希。
+    返回：{"msg": "密码已重置"}；用户不存在返回 404。
+    """
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    u.password_hash = hash_password(body.new_password)
+    db.commit()
+    return {"msg": "密码已重置"}
+
+
+# ---- 课程上下架 ----
+# 接口：PUT /api/admin/courses/{course_id}/shelf —— admin 或 teacher
+@router.put("/courses/{course_id}/shelf")
+def shelf_course(course_id: int, body: ShelfIn, db: Session = Depends(get_db),
+                 _: User = Depends(require_roles("admin", "teacher"))):
+    """课程上架/下架：把课程 status 置为 1（上架）或 0（下架）。
+
+    权限：admin 或 teacher。参数：body 为 ShelfIn（status 布尔值）。
+    状态流转说明：下架后普通用户在课程列表/详情侧不可见（列表默认只查
+    status==1），但数据不删除，可随时重新上架。
+    返回：{"msg", "status"}；课程不存在返回 404。
+    """
+    c = db.get(Course, course_id)
+    if not c:
+        raise HTTPException(status_code=404, detail="课程不存在")
+    c.status = 1 if body.status else 0
+    db.commit()
+    return {"msg": "已上架" if c.status else "已下架", "status": c.status}
+
+
+# ---- 订单管理 ----
+# 接口：GET /api/admin/orders —— 仅管理员
+@router.get("/orders", response_model=list[OrderOut])
+def list_orders(status: Optional[str] = None, db: Session = Depends(get_db),
+                _: User = Depends(admin_only)):
+    """全部课程订单列表（按下单时间倒序），可按订单状态筛选。
+
+    权限：仅管理员（这里看的是全站订单，与学生端「我的订单」区分）。
+    参数：status 可选，取值为待支付/已支付/已取消/已退款之一。
+    返回：OrderOut 列表，额外回填课程标题 course_title。
+    """
+    q = db.query(CourseOrder)
+    if status:
+        q = q.filter(CourseOrder.status == status)
+    out = []
+    for o in q.order_by(CourseOrder.created_at.desc()).all():
+        x = OrderOut.model_validate(o)
+        x.course_title = o.course.title if o.course else None
+        out.append(x)
+    return out
+
+
+# 接口：PUT /api/admin/orders/{order_id} —— 仅管理员
+@router.put("/orders/{order_id}", response_model=OrderOut)
+def update_order(order_id: int, body: OrderStatusIn, db: Session = Depends(get_db),
+                 _: User = Depends(admin_only)):
+    """管理员修改订单状态（如人工确认退款、取消订单）。
+
+    权限：仅管理员。参数：body 为 OrderStatusIn。
+    状态白名单：待支付/已支付/已取消/已退款，不在名单内返回 400；
+    订单不存在返回 404。返回：更新后的 OrderOut（含课程标题）。
+    注意：此处只改状态字段，不联动学习记录的创建/撤销。
+    """
+    o = db.get(CourseOrder, order_id)
+    if not o:
+        raise HTTPException(status_code=404, detail="订单不存在")
+    if body.status not in ("待支付", "已支付", "已取消", "已退款"):
+        raise HTTPException(status_code=400, detail="订单状态不合法")
+    o.status = body.status
+    db.commit()
+    db.refresh(o)
+    x = OrderOut.model_validate(o)
+    x.course_title = o.course.title if o.course else None
+    return x
+
+
+# ---- 职位上下架 ----
+# 接口：PUT /api/admin/jobs/{job_id}/shelf —— admin 或 teacher
+@router.put("/jobs/{job_id}/shelf")
+def shelf_job(job_id: int, body: ShelfIn, db: Session = Depends(get_db),
+              _: User = Depends(require_roles("admin", "teacher"))):
+    """职位上架/下架：把职位 status 置为 1（上架）或 0（下架）。
+
+    权限：admin 或 teacher。参数：body 为 ShelfIn（status 布尔值）。
+    下架后职位列表默认不可见，且不可再投递（投递接口会校验 status）。
+    返回：{"msg", "status"}；职位不存在返回 404。
+    """
+    j = db.get(Job, job_id)
+    if not j:
+        raise HTTPException(status_code=404, detail="职位不存在")
+    j.status = 1 if body.status else 0
+    db.commit()
+    return {"msg": "已上架" if j.status else "已下架", "status": j.status}
+
+
+# ---- 职位申请审核 ----
+# 接口：GET /api/admin/applications —— 仅管理员
+@router.get("/applications", response_model=list[ApplicationOut])
+def list_applications(status: Optional[str] = None,
+                      job_id: Optional[int] = None,
+                      db: Session = Depends(get_db),
+                      _: User = Depends(admin_only)):
+    """全部职位申请列表（按申请时间倒序），可按审核状态、职位筛选。
+
+    权限：仅管理员。参数：status、job_id 均为可选过滤条件。
+    返回：ApplicationOut 列表（经 jobs.application_out 回填职位/公司名）。
+    """
+    q = db.query(JobApplication)
+    if status:
+        q = q.filter(JobApplication.status == status)
+    if job_id:
+        q = q.filter(JobApplication.job_id == job_id)
+    return [application_out(a) for a in
+            q.order_by(JobApplication.created_at.desc()).all()]
+
+
+# 接口：PUT /api/admin/applications/{app_id}/review —— 仅管理员
+@router.put("/applications/{app_id}/review", response_model=ApplicationOut)
+def review_application(app_id: int, body: ReviewIn, db: Session = Depends(get_db),
+                       _: User = Depends(admin_only)):
+    """审核一条职位申请：把状态改为通过/拒绝/待定，并记录审核备注。
+
+    权限：仅管理员。参数：body 为 ReviewIn（status、review_remark）。
+    审核状态流转：申请初始为待审核，本接口可置为通过/拒绝/待定；
+    非法状态返回 400，申请不存在返回 404。
+    返回：审核后的 ApplicationOut。
+    """
+    # 先校验状态合法性再查记录，非法请求不必落库查询
+    if body.status not in ("通过", "拒绝", "待定"):
+        raise HTTPException(status_code=400, detail="审核状态须为 通过/拒绝/待定")
+    a = db.get(JobApplication, app_id)
+    if not a:
+        raise HTTPException(status_code=404, detail="申请不存在")
+    a.status = body.status
+    a.review_remark = body.review_remark
+    db.commit()
+    db.refresh(a)
+    return application_out(a)
