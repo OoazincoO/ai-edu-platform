@@ -102,15 +102,17 @@ def delete_teacher(teacher_id: int, db: Session = Depends(get_db),
 
 
 # ---- 用户管理 ----
-# 接口：GET /api/admin/users —— 仅管理员
-@router.get("/users", response_model=list[UserOut])
+# 接口：GET /api/admin/users —— 仅管理员（服务端分页，审计#29）
+@router.get("/users")
 def list_users(role: Optional[str] = None, keyword: Optional[str] = None,
+               page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=100),
                db: Session = Depends(get_db), _: User = Depends(admin_only)):
-    """用户列表：可按角色筛选、按用户名/昵称关键词模糊搜索（无分页，按 id 正序）。
+    """用户列表（服务端分页）：可按角色筛选、按用户名/昵称关键词模糊搜索。
 
     权限：仅管理员。
-    参数：role 可选角色过滤；keyword 可选关键词。
-    返回：UserOut 列表。
+    参数：role 可选角色过滤；keyword 可选关键词；page/size 分页
+    （此前无分页整表返回，数据量大时前端一次渲染不动，审计#29）。
+    返回：{"total", "page", "size", "items": [UserOut]}。
     """
     q = db.query(User)
     if role:
@@ -118,7 +120,10 @@ def list_users(role: Optional[str] = None, keyword: Optional[str] = None,
     if keyword:
         q = q.filter(User.username.like(f"%{keyword}%") |
                      User.nickname.like(f"%{keyword}%"))
-    return q.order_by(User.id).all()
+    total = q.count()
+    users = q.order_by(User.id).offset((page - 1) * size).limit(size).all()
+    return {"total": total, "page": page, "size": size,
+            "items": [UserOut.model_validate(u) for u in users]}
 
 
 # 接口：PUT /api/admin/users/{user_id} —— 仅管理员
@@ -202,25 +207,29 @@ def shelf_course(course_id: int, body: ShelfIn, db: Session = Depends(get_db),
 
 
 # ---- 订单管理 ----
-# 接口：GET /api/admin/orders —— 仅管理员
-@router.get("/orders", response_model=list[OrderOut])
-def list_orders(status: Optional[str] = None, db: Session = Depends(get_db),
+# 接口：GET /api/admin/orders —— 仅管理员（服务端分页，审计#29）
+@router.get("/orders")
+def list_orders(status: Optional[str] = None,
+                page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=100),
+                db: Session = Depends(get_db),
                 _: User = Depends(admin_only)):
-    """全部课程订单列表（按下单时间倒序），可按订单状态筛选。
+    """全部课程订单列表（按下单时间倒序，服务端分页），可按订单状态筛选。
 
     权限：仅管理员（这里看的是全站订单，与学生端「我的订单」区分）。
-    参数：status 可选，取值为待支付/已支付/已取消/已退款之一。
-    返回：OrderOut 列表，额外回填课程标题 course_title。
+    参数：status 可选，取值为待支付/已支付/已取消/已退款之一；page/size 分页。
+    返回：{"total", "page", "size", "items": [OrderOut]}，每条回填课程标题。
     """
     q = db.query(CourseOrder)
     if status:
         q = q.filter(CourseOrder.status == status)
+    total = q.count()
     out = []
-    for o in q.order_by(CourseOrder.created_at.desc()).all():
+    for o in (q.order_by(CourseOrder.created_at.desc())
+              .offset((page - 1) * size).limit(size).all()):
         x = OrderOut.model_validate(o)
         x.course_title = o.course.title if o.course else None
         out.append(x)
-    return out
+    return {"total": total, "page": page, "size": size, "items": out}
 
 
 # 订单合法流转表（审计#10）：终态（已取消/已退款）不可再流转，
@@ -317,18 +326,19 @@ def _assert_application_scope(db: Session, user: User, job_id: int):
         raise HTTPException(status_code=403, detail="只能审核投递到自己职位的申请")
 
 
-# 接口：GET /api/admin/applications —— admin 或 teacher（教师限本人职位）
-@router.get("/applications", response_model=list[ApplicationOut])
+# 接口：GET /api/admin/applications —— admin 或 teacher（教师限本人职位，服务端分页，审计#29）
+@router.get("/applications")
 def list_applications(status: Optional[str] = None,
                       job_id: Optional[int] = None,
+                      page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=100),
                       db: Session = Depends(get_db),
                       user: User = Depends(require_roles("admin", "teacher"))):
-    """职位申请列表（按申请时间倒序），可按审核状态、职位筛选。
+    """职位申请列表（按申请时间倒序，服务端分页），可按审核状态、职位筛选。
 
     权限：admin 或 teacher。数据范围（审计#20，此前只有 admin 能看，
     教师发布了职位却看不到投递人）：teacher 只看投递到自己发布职位的
-    申请，admin 看全部。参数：status、job_id 均为可选过滤条件。
-    返回：ApplicationOut 列表（经 jobs.application_out 回填职位/公司名）。
+    申请，admin 看全部。参数：status、job_id 均为可选过滤条件；page/size 分页。
+    返回：{"total", "page", "size", "items": [ApplicationOut]}。
     """
     q = db.query(JobApplication)
     if user.role == "teacher":
@@ -339,8 +349,11 @@ def list_applications(status: Optional[str] = None,
         q = q.filter(JobApplication.status == status)
     if job_id:
         q = q.filter(JobApplication.job_id == job_id)
-    return [application_out(a) for a in
-            q.order_by(JobApplication.created_at.desc()).all()]
+    total = q.count()
+    apps = (q.order_by(JobApplication.created_at.desc())
+            .offset((page - 1) * size).limit(size).all())
+    return {"total": total, "page": page, "size": size,
+            "items": [application_out(a) for a in apps]}
 
 
 # 接口：PUT /api/admin/applications/{app_id}/review —— admin 或 teacher（教师限本人职位）

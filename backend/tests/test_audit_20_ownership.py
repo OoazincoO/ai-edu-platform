@@ -47,7 +47,8 @@ def test_teacher_job_ownership_and_application_scope(client, teacher_token, admi
                     json={"resume_text": "我的简历"})
     assert r.status_code == 200, r.text
     app_id = r.json()["id"]
-    apps = client.get("/api/admin/applications", headers=auth(teacher_token)).json()
+    apps = client.get("/api/admin/applications", headers=auth(teacher_token),
+                      params={"size": 100}).json()["items"]
     assert any(a["id"] == app_id for a in apps)
     r = client.put(f"/api/admin/applications/{app_id}/review", headers=auth(teacher_token),
                    json={"status": "待定", "review_remark": "再看看"})
@@ -55,7 +56,8 @@ def test_teacher_job_ownership_and_application_scope(client, teacher_token, admi
     # 投递到 admin 职位的申请，teacher 审核应 403
     client.post(f"/api/jobs/{admin_job}/apply", headers=auth(token),
                 json={"resume_text": "简历二"})
-    apps_admin = client.get("/api/admin/applications", headers=auth(admin_token)).json()
+    apps_admin = client.get("/api/admin/applications", headers=auth(admin_token),
+                            params={"size": 100}).json()["items"]
     other_app = next(a for a in apps_admin if a["job_id"] == admin_job and a["user_id"] == uid)
     r = client.put(f"/api/admin/applications/{other_app['id']}/review",
                    headers=auth(teacher_token), json={"status": "通过"})

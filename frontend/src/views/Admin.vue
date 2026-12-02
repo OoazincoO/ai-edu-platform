@@ -86,11 +86,13 @@
               <template #default="{ row }"><el-button size="small" type="primary" @click="openReview(row)">审核</el-button></template>
             </el-table-column>
           </el-table>
+          <el-pagination v-model:current-page="appsPage" :total="appsTotal" :page-size="PAGE_SIZE"
+            layout="prev, pager, next, total" class="pager" @current-change="loadApplications" />
         </el-tab-pane>
 
         <!-- 订单管理：admin -->
         <el-tab-pane v-if="auth.isAdmin" label="订单管理" name="orders">
-          <el-select v-model="orderStatus" placeholder="全部状态" clearable class="mb" style="width:160px" @change="loadOrders">
+          <el-select v-model="orderStatus" placeholder="全部状态" clearable class="mb" style="width:160px" @change="() => { ordersPage = 1; loadOrders() }">
             <el-option v-for="s in ['待支付', '已支付', '已取消', '已退款']" :key="s" :label="s" :value="s" />
           </el-select>
           <el-table :data="orders" stripe style="width:100%">
@@ -106,16 +108,18 @@
               </template>
             </el-table-column>
           </el-table>
+          <el-pagination v-model:current-page="ordersPage" :total="ordersTotal" :page-size="PAGE_SIZE"
+            layout="prev, pager, next, total" class="pager" @current-change="loadOrders" />
         </el-tab-pane>
 
         <!-- 用户管理：admin -->
         <el-tab-pane v-if="auth.isAdmin" label="用户管理" name="users">
           <div class="mb user-filter">
-            <el-select v-model="userRole" placeholder="全部角色" clearable style="width:150px" @change="loadUsers">
+            <el-select v-model="userRole" placeholder="全部角色" clearable style="width:150px" @change="() => { usersPage = 1; loadUsers() }">
               <el-option label="学生" value="student" /><el-option label="教师" value="teacher" /><el-option label="管理员" value="admin" />
             </el-select>
-            <el-input v-model="userKeyword" placeholder="用户名/昵称搜索" clearable style="width:220px" @keyup.enter="loadUsers" @clear="loadUsers" />
-            <el-button type="primary" @click="loadUsers">查询</el-button>
+            <el-input v-model="userKeyword" placeholder="用户名/昵称搜索" clearable style="width:220px" @keyup.enter="() => { usersPage = 1; loadUsers() }" @clear="() => { usersPage = 1; loadUsers() }" />
+            <el-button type="primary" @click="() => { usersPage = 1; loadUsers() }">查询</el-button>
           </div>
           <el-table :data="users" stripe style="width:100%">
             <el-table-column prop="username" label="用户名" width="130" />
@@ -137,6 +141,8 @@
               <template #default="{ row }"><el-button size="small" @click="resetPwd(row)">重置密码</el-button></template>
             </el-table-column>
           </el-table>
+          <el-pagination v-model:current-page="usersPage" :total="usersTotal" :page-size="PAGE_SIZE"
+            layout="prev, pager, next, total" class="pager" @current-change="loadUsers" />
         </el-tab-pane>
       </el-tabs>
     </el-card>
@@ -269,28 +275,49 @@ const orderStatus = ref('')
 const userRole = ref('')
 const userKeyword = ref('')
 
-// 加载课程列表（含已下架课程，最多 100 条）供课程管理与上下架操作
+// 后台分页状态（审计#29）：用户/订单/申请改服务端分页，每页 20 条
+const PAGE_SIZE = 20
+const usersPage = ref(1)
+const usersTotal = ref(0)
+const ordersPage = ref(1)
+const ordersTotal = ref(0)
+const appsPage = ref(1)
+const appsTotal = ref(0)
+
+// 加载课程列表（含已下架课程，size 走满接口上限 200）供课程管理与上下架操作
 async function loadCourses() {
-  const res = await courseApi.list({ include_offline: true, size: 100 })
+  const res = await courseApi.list({ include_offline: true, size: 200 })
   courses.value = res.items || []
 }
 // 加载讲师列表
 async function loadTeachers() { teachers.value = await adminApi.listTeachers() }
-// 加载职位列表（含已下架职位，最多 100 条）
+// 加载职位列表（含已下架职位，size 走满接口上限 200）
 async function loadJobs() {
-  const res = await jobApi.list({ include_offline: true, size: 100 })
+  const res = await jobApi.list({ include_offline: true, size: 200 })
   jobs.value = res.items || []
 }
-// 加载职位申请列表供审核
-async function loadApplications() { applications.value = await adminApi.listApplications() }
-// 加载订单列表，有状态筛选时才带 status 参数
-async function loadOrders() { orders.value = await adminApi.listOrders(orderStatus.value ? { status: orderStatus.value } : {}) }
-// 按角色与关键词筛选加载用户列表，未选的筛选条件不传给后端
+// 加载职位申请列表供审核（服务端分页）
+async function loadApplications() {
+  const res = await adminApi.listApplications({ page: appsPage.value, size: PAGE_SIZE })
+  applications.value = res.items || []
+  appsTotal.value = res.total || 0
+}
+// 加载订单列表（服务端分页），有状态筛选时才带 status 参数；换筛选时由 @change 触发本函数并回到第一页
+async function loadOrders() {
+  const p = { page: ordersPage.value, size: PAGE_SIZE }
+  if (orderStatus.value) p.status = orderStatus.value
+  const res = await adminApi.listOrders(p)
+  orders.value = res.items || []
+  ordersTotal.value = res.total || 0
+}
+// 按角色与关键词筛选加载用户列表（服务端分页），未选的筛选条件不传给后端
 async function loadUsers() {
-  const p = {}
+  const p = { page: usersPage.value, size: PAGE_SIZE }
   if (userRole.value) p.role = userRole.value
   if (userKeyword.value) p.keyword = userKeyword.value
-  users.value = await adminApi.listUsers(p)
+  const res = await adminApi.listUsers(p)
+  users.value = res.items || []
+  usersTotal.value = res.total || 0
 }
 
 // ---- 课程 ----
