@@ -16,6 +16,11 @@
                 <el-option label="Python" value="Python" />
               </el-select>
             </el-form-item>
+            <el-form-item label="关联课程">
+              <el-select v-model="form.course_id" clearable placeholder="可选：关联后教师可在课程下查看" style="width:100%">
+                <el-option v-for="c in courses" :key="c.id" :label="c.title" :value="c.id" />
+              </el-select>
+            </el-form-item>
             <el-form-item label="代码">
               <el-input v-model="form.code" type="textarea" :rows="12" class="code-input" placeholder="粘贴代码，或用下方按钮上传 .py/.txt 文件" />
             </el-form-item>
@@ -55,20 +60,53 @@
         <el-card v-else><el-empty description="提交代码后这里显示评分与建议" /></el-card>
       </el-col>
     </el-row>
+
+    <el-card style="margin-top:12px">
+      <template #header>我的批改历史（点击可回看结果）</template>
+      <el-empty v-if="history.length === 0" description="暂无批改记录" :image-size="56" />
+      <div v-for="h in history" :key="h.id" class="hist-item" @click="viewHistory(h)">
+        <span class="hist-problem">{{ (h.problem || '').slice(0, 42) }}</span>
+        <span class="meta">{{ h.course_title || '未关联课程' }} · {{ fmtTime(h.created_at) }}</span>
+        <el-tag size="small" :type="h.source === 'llm' ? 'success' : 'info'">{{ h.source }}</el-tag>
+        <el-tag size="small" :type="h.total >= 85 ? 'success' : h.total >= 60 ? 'warning' : 'danger'">{{ h.total }} 分</el-tag>
+      </div>
+    </el-card>
+
+    <el-card v-if="auth.canManage" style="margin-top:12px">
+      <template #header>学生批改记录（{{ auth.isAdmin ? '全部课程' : '我名下课程' }}）</template>
+      <el-empty v-if="records.length === 0" description="暂无学生批改记录" :image-size="56" />
+      <div v-for="r in records" :key="r.id" class="hist-item" @click="viewHistory(r)">
+        <span class="hist-problem">{{ r.nickname || ('用户' + r.user_id) }}：{{ (r.problem || '').slice(0, 34) }}</span>
+        <span class="meta">{{ r.course_title || '未关联课程' }} · {{ fmtTime(r.created_at) }}</span>
+        <el-tag size="small" :type="r.total >= 85 ? 'success' : r.total >= 60 ? 'warning' : 'danger'">{{ r.total }} 分</el-tag>
+      </div>
+    </el-card>
   </div>
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { aiApi } from '../api'
+import { aiApi, courseApi } from '../api'
+import { useAuthStore } from '../store/auth'
 
-// 批改提交表单：题目描述（默认预填两数之和示例题）、待批改代码与语言
+// 登录状态：教师/管理员额外能看学生批改记录区
+const auth = useAuthStore()
+// 批改提交表单：题目描述（默认预填两数之和示例题）、待批改代码、语言与可选关联课程
 const form = reactive({
   problem: '两数之和：给定整数数组 nums 和目标值 target，返回和为 target 的两个元素的下标。',
   code: '',
-  language: 'Python'
+  language: 'Python',
+  course_id: null
 })
+// 关联课程下拉选项
+const courses = ref([])
+// 我的批改历史与（教师/管理员可见的）学生批改记录
+const history = ref([])
+const records = ref([])
+
+// 把后端时间字符串格式化为「年-月-日 时:分」展示
+function fmtTime(t) { return t ? String(t).replace('T', ' ').slice(0, 16) : '' }
 // 批改结果：总分、维度分、评语、问题、建议与参考代码，未提交时为空
 const result = ref(null)
 // 批改请求进行中状态
@@ -96,7 +134,7 @@ function onFile(file) {
   reader.readAsText(raw)
 }
 
-// 提交批改：校验题目与代码非空后请求批改接口，并用结果更新来源标记
+// 提交批改：校验题目与代码非空后请求批改接口，并用结果更新来源标记；批改已落库，提交后刷新历史
 async function submit() {
   if (!form.problem.trim()) { ElMessage.warning('请填写题目描述'); return }
   if (!form.code.trim()) { ElMessage.warning('请粘贴代码或上传文件'); return }
@@ -104,8 +142,30 @@ async function submit() {
   try {
     result.value = await aiApi.grade({ ...form })
     source.value = result.value.source
+    await loadHistory()
+    if (auth.canManage) await loadRecords()
   } finally { loading.value = false }
 }
+
+// 加载我的批改历史
+async function loadHistory() { history.value = await aiApi.gradeHistory() }
+// 加载教学侧批改记录（教师限本人名下课程，后端已做数据范围过滤）
+async function loadRecords() { records.value = await aiApi.gradeRecords() }
+
+// 点击一条历史/记录：把当时保存的完整结果回填到右侧结果区回看
+function viewHistory(h) {
+  if (!h.result) return ElMessage.info('该记录无结果详情')
+  result.value = h.result
+  source.value = h.result.source || h.source
+}
+
+// 页面挂载时加载课程选项、我的批改历史；教师/管理员再加载学生批改记录
+onMounted(async () => {
+  const res = await courseApi.list({ size: 100 })
+  courses.value = res.items
+  await loadHistory()
+  if (auth.canManage) await loadRecords()
+})
 </script>
 
 <style scoped>
@@ -117,4 +177,8 @@ async function submit() {
 .list { margin: 4px 0 10px; padding-left: 20px; line-height: 1.8; font-size: 14px; }
 .code-block { background: #282c34; color: #abb2bf; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px; line-height: 1.6; }
 .meta { color: #909399; font-size: 13px; }
+.hist-item { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-top: 1px solid #ebeef5; cursor: pointer; flex-wrap: wrap; }
+.hist-item:first-of-type { border-top: none; }
+.hist-item:hover { background: #f5f7fa; }
+.hist-problem { flex: 1; min-width: 180px; font-size: 14px; }
 </style>

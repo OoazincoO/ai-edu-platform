@@ -240,6 +240,28 @@ class AIChatLog(Base):
     created_at = Column(DateTime, default=now)  # 消息时间，按它排序还原对话顺序
 
 
+class GradeRecord(Base):
+    """AI 作业批改记录表（审计#13）：每次批改落库，刷新不丢、可回看。
+
+    此前批改是纯计算不落库：结果只在页面内存、刷新即丢，也不关联课程、
+    教师无从查看。现在每次批改存题目/代码/总分/来源与完整结果 JSON，
+    学生可看自己的历史，教师可按自己名下课程查看学生的批改情况。
+    """
+    __tablename__ = "edu_grade_record"
+    id = Column(Integer, primary_key=True)  # 主键
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 提交批改的学生
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=True)  # 可选关联课程
+    problem = Column(Text)  # 题目描述
+    code = Column(Text)  # 提交的代码
+    language = Column(String(30), default="Python")  # 编程语言
+    total = Column(Integer, default=0)  # 批改总分
+    source = Column(String(20), default="rule-mock")  # llm / rule-mock
+    result_json = Column(Text)  # 完整批改结果 JSON（维度分/问题/建议/参考代码）
+    created_at = Column(DateTime, default=now)  # 批改时间
+    user = relationship("User")  # 提交学生
+    course = relationship("Course")  # 关联课程
+
+
 class InterviewRecord(Base):
     """数字人 AI 面试记录（阶段 D 使用，本轮先建表）。"""
     __tablename__ = "edu_interview_record"

@@ -24,10 +24,11 @@ from sqlalchemy.orm import Session
 
 from .. import llm_client
 from ..database import get_db
-from ..models import AIChatLog, Course, InterviewRecord, Job, LearnRecord, User
-from ..schemas import (GradeIn, InterviewAnswerIn, InterviewStartIn,
-                       LearningPathIn, QAIn)
-from ..security import get_current_user
+from ..models import (AIChatLog, Course, GradeRecord, InterviewRecord, Job,
+                      LearnRecord, Teacher, User)
+from ..schemas import (GradeIn, GradeRecordOut, InterviewAnswerIn,
+                       InterviewStartIn, LearningPathIn, QAIn)
+from ..security import get_current_user, require_roles
 
 router = APIRouter(prefix="/api/ai", tags=["AI学习助手"])
 
@@ -344,29 +345,63 @@ def learning_path(body: LearningPathIn, user: User = Depends(get_current_user),
 
 # ================= 3. 作业自动批改 =================
 
-# 接口：POST /api/ai/grade —— 需登录（本接口不落库，纯计算返回）
+def _save_grade(db: Session, user: User, body: GradeIn, result: dict) -> GradeRecord:
+    """把一次批改结果落库（审计#13）：题目/代码/总分/来源 + 完整结果 JSON。"""
+    rec = GradeRecord(
+        user_id=user.id, course_id=body.course_id, problem=body.problem,
+        code=body.code, language=body.language,
+        total=int(result.get("total") or 0),
+        source=str(result.get("source") or "rule-mock"),
+        result_json=json.dumps(result, ensure_ascii=False, default=str))
+    db.add(rec)
+    db.commit()
+    db.refresh(rec)
+    return rec
+
+
+def _grade_record_out(rec: GradeRecord) -> GradeRecordOut:
+    """批改记录输出：回填学生昵称、课程名，并把 result_json 解析回 dict。"""
+    out = GradeRecordOut.model_validate(rec)
+    out.nickname = (rec.user.nickname or rec.user.username) if rec.user else None
+    out.course_title = rec.course.title if rec.course else None
+    try:
+        out.result = json.loads(rec.result_json or "{}")
+    except json.JSONDecodeError:
+        out.result = None
+    return out
+
+
+# 接口：POST /api/ai/grade —— 需登录（批改结果落库，见 GradeRecord）
 @router.post("/grade")
-def grade(body: GradeIn, user: User = Depends(get_current_user)):
+def grade(body: GradeIn, user: User = Depends(get_current_user),
+          db: Session = Depends(get_db)):
     """作业自动批改：对提交的代码打分并给出问题、建议与参考优化代码。
 
-    权限：需登录。参数：body 为 GradeIn（problem 题目、language 语言、code 代码）。
+    权限：需登录。参数：body 为 GradeIn（problem 题目、language 语言、
+    code 代码、course_id 可选关联课程，不存在返回 404）。
     降级逻辑：先调真实大模型，返回带数值型 total 才直接采用其结果
     （source="llm"）；否则走下方规则批改（source="rule-mock"）——
     Python 代码先用 ast 做语法检查与结构分析（函数/循环嵌套/return 等），
     再算三维分数：正确性（语法与结构）、规范性（行长/注释/命名/缩进）、
     效率（嵌套循环等）；总分 = 正确性×0.5 + 规范×0.25 + 效率×0.25。
+    落库（审计#13）：两种来源的结果都写入 GradeRecord，响应额外带
+    record_id；学生可在历史中回看，教师可按课程查看。
     返回：{"total", "source", "dimensions", "issues", "suggestions",
-    "optimized_code", "comment"}（规则版）；代码为空返回 400。
+    "optimized_code", "comment", "record_id"}（规则版）；代码为空返回 400。
     """
     code = body.code or ""
     if not code.strip():
         raise HTTPException(status_code=400, detail="代码不能为空")
+    if body.course_id is not None and not db.get(Course, body.course_id):
+        raise HTTPException(status_code=404, detail="关联课程不存在")
     # AI 降级判断点：llm 结果存在且 total 为数值才可信，否则落到规则批改
     llm = _llm(f"批改作业。题目：{body.problem}\n语言：{body.language}\n代码：\n{code}",
                {"total": "int", "dimensions": "dict", "issues": "list",
                 "suggestions": "list", "optimized_code": "str"})
     if llm and isinstance(llm.get("total"), (int, float)):
         llm.setdefault("source", "llm")
+        rec = _save_grade(db, user, body, llm)
+        llm["record_id"] = rec.id
         return llm
 
     issues, suggestions = [], []
@@ -460,7 +495,7 @@ def grade(body: GradeIn, user: User = Depends(get_current_user)):
         "        seen[value] = i\n"
         "    return seen\n"
     )
-    return {
+    result = {
         "total": total, "source": "rule-mock",
         "dimensions": {"correctness": correctness, "style": style,
                        "efficiency": efficiency},
@@ -469,6 +504,44 @@ def grade(body: GradeIn, user: User = Depends(get_current_user)):
         "comment": ("整体已接近可用，先按问题列表逐条改再对照参考片段自测。"
                     if total >= 70 else "先把语法与结构问题解决，再谈优化。"),
     }
+    rec = _save_grade(db, user, body, result)
+    result["record_id"] = rec.id
+    return result
+
+
+# 接口：GET /api/ai/grade/history —— 需登录（只看自己的批改历史）
+@router.get("/grade/history", response_model=list[GradeRecordOut])
+def grade_history(user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """我的批改历史（最近 50 条，倒序）：刷新/换设备都能回看历次批改结果。"""
+    recs = (db.query(GradeRecord).filter(GradeRecord.user_id == user.id)
+            .order_by(GradeRecord.id.desc()).limit(50).all())
+    return [_grade_record_out(r) for r in recs]
+
+
+# 接口：GET /api/ai/grade/records —— teacher 或 admin（教学侧查看）
+@router.get("/grade/records", response_model=list[GradeRecordOut])
+def grade_records(course_id: Optional[int] = None,
+                  user: User = Depends(require_roles("teacher", "admin")),
+                  db: Session = Depends(get_db)):
+    """教学侧批改记录（最近 100 条，倒序），可按课程筛选（审计#13）。
+
+    数据范围：admin 看全部；teacher 只看自己名下课程的批改记录
+    （未关联课程的记录教师不可见）。让「学生被批改过什么、得了多少分」
+    在教学侧可见，作业闭环才算成立。
+    """
+    q = db.query(GradeRecord)
+    if user.role == "teacher":
+        profile = db.query(Teacher).filter(Teacher.user_id == user.id).first()
+        my_course_ids = []
+        if profile:
+            my_course_ids = [c.id for c in db.query(Course.id).filter(
+                Course.teacher_id == profile.id).all()]
+        q = q.filter(GradeRecord.course_id.in_(my_course_ids))
+    if course_id is not None:
+        q = q.filter(GradeRecord.course_id == course_id)
+    recs = q.order_by(GradeRecord.id.desc()).limit(100).all()
+    return [_grade_record_out(r) for r in recs]
 
 
 # ================= 4. 学习报告 =================

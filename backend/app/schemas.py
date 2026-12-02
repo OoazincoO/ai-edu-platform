@@ -316,6 +316,22 @@ class GradeIn(BaseModel):
     course_id: Optional[int] = None
 
 
+class GradeRecordOut(BaseModel):
+    """AI 批改记录响应（审计#13）：列表展示用摘要 + 完整结果 result（后端解析 result_json 回填）。"""
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    user_id: int
+    nickname: Optional[str] = None
+    course_id: Optional[int] = None
+    course_title: Optional[str] = None
+    problem: Optional[str] = None
+    language: Optional[str] = None
+    total: int
+    source: str
+    created_at: Optional[datetime] = None
+    result: Optional[dict] = None
+
+
 # ---- 数字人 AI 面试（阶段 D，基础层）----
 class InterviewStartIn(BaseModel):
     """开启 AI 面试请求：job_id 与 direction 二选一确定出题方向（优先按关联职位，其次按自由方向）。"""
