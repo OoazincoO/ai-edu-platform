@@ -11,6 +11,7 @@ from .database import engine
 # (表名, 列名, SQLite 列定义, 回填 SQL 或 None)
 _ADDS = [
     ("edu_user", "token_version", "INTEGER NOT NULL DEFAULT 0", None),
+    ("edu_job", "created_by", "INTEGER", None),  # 审计#20 职位发布者（教师归属）
 ]
 
 

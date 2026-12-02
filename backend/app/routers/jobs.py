@@ -30,6 +30,15 @@ def get_job_or_404(db: Session, job_id: int) -> Job:
     return j
 
 
+def assert_job_owner(user: User, job: Job):
+    """教师归属校验：teacher 只能操作自己发布的职位（created_by），非本人 403（审计#20）。
+
+    admin 不受限；历史职位 created_by 为空时视为无归属，教师不可操作。
+    """
+    if user.role == "teacher" and job.created_by != user.id:
+        raise HTTPException(status_code=403, detail="只能操作自己发布的职位")
+
+
 def application_out(a: JobApplication) -> ApplicationOut:
     """辅助函数：把职位申请转成输出结构，并回填职位标题与公司名。
 
@@ -154,13 +163,14 @@ def job_detail(job_id: int, db: Session = Depends(get_db),
 # 接口：POST /api/jobs —— teacher 或 admin
 @router.post("")
 def create_job(body: JobIn, db: Session = Depends(get_db),
-               _: User = Depends(teacher_or_admin)):
+               user: User = Depends(teacher_or_admin)):
     """新建职位。
 
     权限：teacher 或 admin。参数：body 为 JobIn（职位全部字段）。
+    发布者记为当前账号（created_by），作为教师归属校验与申请审核范围的依据（审计#20）。
     返回：新建职位的 JobOut。
     """
-    j = Job(**body.model_dump())
+    j = Job(**body.model_dump(), created_by=user.id)
     db.add(j)
     db.commit()
     db.refresh(j)
@@ -170,12 +180,14 @@ def create_job(body: JobIn, db: Session = Depends(get_db),
 # 接口：PUT /api/jobs/{job_id} —— teacher 或 admin
 @router.put("/{job_id}")
 def update_job(job_id: int, body: JobIn, db: Session = Depends(get_db),
-               _: User = Depends(teacher_or_admin)):
+               user: User = Depends(teacher_or_admin)):
     """修改职位（按请求体字段整体覆盖）。
 
-    权限：teacher 或 admin。返回：更新后的 JobOut；职位不存在返回 404。
+    权限：teacher 或 admin；teacher 只能改自己发布的职位（审计#20）。
+    返回：更新后的 JobOut；职位不存在返回 404，非本人职位返回 403。
     """
     j = get_job_or_404(db, job_id)
+    assert_job_owner(user, j)
     for f, v in body.model_dump().items():
         setattr(j, f, v)
     db.commit()

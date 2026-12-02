@@ -277,15 +277,23 @@ def course_learners(course_id: int, user: User = Depends(teacher_or_admin),
 # 接口：POST /api/courses —— teacher 或 admin
 @router.post("")
 def create_course(body: CourseIn, db: Session = Depends(get_db),
-                  _: User = Depends(teacher_or_admin)):
+                  user: User = Depends(teacher_or_admin)):
     """新建课程（含章节目录）。
 
     权限：teacher 或 admin。参数：body 为 CourseIn（含 chapters 章节列表）。
     讲师必须真实存在（teacher_id 无效返回 400）；免费课价格强制归零，
-    避免「免费但带价」的脏数据。返回：新建课程的 CourseOut。
+    避免「免费但带价」的脏数据。
+    归属（审计#20）：teacher 只能以自己绑定的讲师档案名义建课，
+    不能替别的讲师建课；admin 不限。返回：新建课程的 CourseOut。
     """
     if not db.get(Teacher, body.teacher_id):
         raise HTTPException(status_code=400, detail="讲师不存在")
+    if user.role == "teacher":
+        profile = my_teacher_profile(db, user)
+        if not profile:
+            raise HTTPException(status_code=403, detail="教师账号未绑定讲师档案")
+        if body.teacher_id != profile.id:
+            raise HTTPException(status_code=403, detail="教师只能为自己名下建课")
     c = Course(
         title=body.title, category=body.category, tech_system=body.tech_system,
         direction=body.direction, level=body.level, is_free=body.is_free,
@@ -306,10 +314,12 @@ def create_course(body: CourseIn, db: Session = Depends(get_db),
 # 接口：PUT /api/courses/{course_id} —— teacher 或 admin
 @router.put("/{course_id}")
 def update_course(course_id: int, body: CourseIn, db: Session = Depends(get_db),
-                  _: User = Depends(teacher_or_admin)):
+                  user: User = Depends(teacher_or_admin)):
     """修改课程基本信息；显式传了 chapters 时按全量目录更新（审计#5 重做）。
 
     权限：teacher 或 admin。免费课价格同样强制归零。
+    归属（审计#20）：teacher 只能改自己名下课程，且不能把讲师改成别人；
+    admin 不限（改讲师前校验目标讲师存在）。
     章节更新策略（原「整表替换」已废弃，它会让章节 id 全变、学生续学定位悬空）：
     - 请求体没带 chapters 字段 → 完全不动目录；
     - 带了 chapters → 视为期望的全量目录：带 id 的章节原地更新（id 保留），
@@ -320,6 +330,9 @@ def update_course(course_id: int, body: CourseIn, db: Session = Depends(get_db),
     返回：更新后的 CourseOut；课程不存在 404，讲师不存在 400。
     """
     c = get_course_or_404(db, course_id)
+    assert_course_owner(db, user, c)
+    if user.role == "teacher" and body.teacher_id != c.teacher_id:
+        raise HTTPException(status_code=403, detail="教师不能变更课程讲师")
     if not db.get(Teacher, body.teacher_id):
         raise HTTPException(status_code=400, detail="讲师不存在")
     for f in ("title", "category", "tech_system", "direction", "level",

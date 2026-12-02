@@ -98,7 +98,8 @@ def seed(db: Session):
                    category=cat, city=city, salary=salary,
                    duties="参与项目开发与维护；编写技术文档；配合团队完成迭代任务。",
                    requirements="计算机相关专业在读；熟悉Python基础；有课程项目经验优先。",
-                   status=1, created_at=now - timedelta(days=7)))
+                   status=1, created_by=teacher_user.id,  # 种子职位归 teacher 账号发布（审计#20 归属）
+                   created_at=now - timedelta(days=7)))
 
     # 演示学习数据：学生已在学 Python 基础（进度60%）、收藏机器学习导论、一条通知、一条社区帖
     db.add(LearnRecord(user_id=student.id, course_id=courses[0].id,

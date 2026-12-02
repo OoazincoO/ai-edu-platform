@@ -204,6 +204,7 @@ class Job(Base):
     duties = Column(Text)  # 岗位职责
     requirements = Column(Text)  # 任职要求
     status = Column(Integer, default=1)  # 1 上架 / 0 下架
+    created_by = Column(Integer, ForeignKey("edu_user.id"), nullable=True)  # 发布者账号：教师归属校验依据（审计#20），历史数据可空（仅 admin 可改）
     created_at = Column(DateTime, default=now)  # 发布时间
 
 

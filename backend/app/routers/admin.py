@@ -18,7 +18,8 @@ from ..schemas import (ApplicationOut, OrderOut, OrderStatusIn,
                        ResetPasswordIn, ReviewIn, ShelfIn, TeacherIn,
                        TeacherOut, UserAdminIn, UserOut)
 from ..security import hash_password, require_roles
-from .jobs import application_out
+from .courses import assert_course_owner
+from .jobs import application_out, assert_job_owner
 
 router = APIRouter(prefix="/api/admin", tags=["后台管理"])
 # 权限依赖快捷方式：仅管理员可用的接口统一挂 admin_only，避免逐个接口重复写角色列表
@@ -178,17 +179,19 @@ def reset_password(user_id: int, body: ResetPasswordIn,
 # 接口：PUT /api/admin/courses/{course_id}/shelf —— admin 或 teacher
 @router.put("/courses/{course_id}/shelf")
 def shelf_course(course_id: int, body: ShelfIn, db: Session = Depends(get_db),
-                 _: User = Depends(require_roles("admin", "teacher"))):
+                 user: User = Depends(require_roles("admin", "teacher"))):
     """课程上架/下架：把课程 status 置为 1（上架）或 0（下架）。
 
-    权限：admin 或 teacher。参数：body 为 ShelfIn（status 布尔值）。
+    权限：admin 或 teacher；teacher 只能上下架自己名下课程（审计#20）。
+    参数：body 为 ShelfIn（status 布尔值）。
     状态流转说明：下架后普通用户在课程列表/详情侧不可见（列表默认只查
     status==1），但数据不删除，可随时重新上架。
-    返回：{"msg", "status"}；课程不存在返回 404。
+    返回：{"msg", "status"}；课程不存在返回 404，非本人课程返回 403。
     """
     c = db.get(Course, course_id)
     if not c:
         raise HTTPException(status_code=404, detail="课程不存在")
+    assert_course_owner(db, user, c)
     c.status = 1 if body.status else 0
     db.commit()
     return {"msg": "已上架" if c.status else "已下架", "status": c.status}
@@ -283,34 +286,51 @@ def update_order(order_id: int, body: OrderStatusIn, db: Session = Depends(get_d
 # 接口：PUT /api/admin/jobs/{job_id}/shelf —— admin 或 teacher
 @router.put("/jobs/{job_id}/shelf")
 def shelf_job(job_id: int, body: ShelfIn, db: Session = Depends(get_db),
-              _: User = Depends(require_roles("admin", "teacher"))):
+              user: User = Depends(require_roles("admin", "teacher"))):
     """职位上架/下架：把职位 status 置为 1（上架）或 0（下架）。
 
-    权限：admin 或 teacher。参数：body 为 ShelfIn（status 布尔值）。
+    权限：admin 或 teacher；teacher 只能上下架自己发布的职位（审计#20）。
+    参数：body 为 ShelfIn（status 布尔值）。
     下架后职位列表默认不可见，且不可再投递（投递接口会校验 status）。
-    返回：{"msg", "status"}；职位不存在返回 404。
+    返回：{"msg", "status"}；职位不存在返回 404，非本人职位返回 403。
     """
     j = db.get(Job, job_id)
     if not j:
         raise HTTPException(status_code=404, detail="职位不存在")
+    assert_job_owner(user, j)
     j.status = 1 if body.status else 0
     db.commit()
     return {"msg": "已上架" if j.status else "已下架", "status": j.status}
 
 
 # ---- 职位申请审核 ----
-# 接口：GET /api/admin/applications —— 仅管理员
+def _assert_application_scope(db: Session, user: User, job_id: int):
+    """教师审核范围校验：teacher 只能审核投递到自己发布职位的申请（审计#20）。"""
+    if user.role != "teacher":
+        return
+    job = db.get(Job, job_id)
+    if not job or job.created_by != user.id:
+        raise HTTPException(status_code=403, detail="只能审核投递到自己职位的申请")
+
+
+# 接口：GET /api/admin/applications —— admin 或 teacher（教师限本人职位）
 @router.get("/applications", response_model=list[ApplicationOut])
 def list_applications(status: Optional[str] = None,
                       job_id: Optional[int] = None,
                       db: Session = Depends(get_db),
-                      _: User = Depends(admin_only)):
-    """全部职位申请列表（按申请时间倒序），可按审核状态、职位筛选。
+                      user: User = Depends(require_roles("admin", "teacher"))):
+    """职位申请列表（按申请时间倒序），可按审核状态、职位筛选。
 
-    权限：仅管理员。参数：status、job_id 均为可选过滤条件。
+    权限：admin 或 teacher。数据范围（审计#20，此前只有 admin 能看，
+    教师发布了职位却看不到投递人）：teacher 只看投递到自己发布职位的
+    申请，admin 看全部。参数：status、job_id 均为可选过滤条件。
     返回：ApplicationOut 列表（经 jobs.application_out 回填职位/公司名）。
     """
     q = db.query(JobApplication)
+    if user.role == "teacher":
+        own_job_ids = [j.id for j in db.query(Job.id).filter(
+            Job.created_by == user.id).all()]
+        q = q.filter(JobApplication.job_id.in_(own_job_ids))
     if status:
         q = q.filter(JobApplication.status == status)
     if job_id:
@@ -319,15 +339,16 @@ def list_applications(status: Optional[str] = None,
             q.order_by(JobApplication.created_at.desc()).all()]
 
 
-# 接口：PUT /api/admin/applications/{app_id}/review —— 仅管理员
+# 接口：PUT /api/admin/applications/{app_id}/review —— admin 或 teacher（教师限本人职位）
 @router.put("/applications/{app_id}/review", response_model=ApplicationOut)
 def review_application(app_id: int, body: ReviewIn, db: Session = Depends(get_db),
-                       _: User = Depends(admin_only)):
+                       user: User = Depends(require_roles("admin", "teacher"))):
     """审核一条职位申请：把状态改为通过/拒绝/待定，并记录审核备注。
 
-    权限：仅管理员。参数：body 为 ReviewIn（status、review_remark）。
+    权限：admin 或 teacher；teacher 只能审核自己职位的申请（审计#20）。
+    参数：body 为 ReviewIn（status、review_remark）。
     审核状态流转：申请初始为待审核，本接口可置为通过/拒绝/待定；
-    非法状态返回 400，申请不存在返回 404。
+    非法状态返回 400，申请不存在返回 404，非本人职位返回 403。
     返回：审核后的 ApplicationOut。
     """
     # 先校验状态合法性再查记录，非法请求不必落库查询
@@ -336,6 +357,7 @@ def review_application(app_id: int, body: ReviewIn, db: Session = Depends(get_db
     a = db.get(JobApplication, app_id)
     if not a:
         raise HTTPException(status_code=404, detail="申请不存在")
+    _assert_application_scope(db, user, a.job_id)
     a.status = body.status
     a.review_remark = body.review_remark
     db.commit()

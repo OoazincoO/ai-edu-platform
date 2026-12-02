@@ -70,8 +70,8 @@
           </el-table>
         </el-tab-pane>
 
-        <!-- 申请审核：admin -->
-        <el-tab-pane v-if="auth.isAdmin" label="申请审核" name="applications">
+        <!-- 申请审核：admin 全部 / teacher 仅本人发布的职位（后端做范围过滤） -->
+        <el-tab-pane v-if="auth.canManage" label="申请审核" name="applications">
           <el-table :data="applications" stripe style="width:100%">
             <el-table-column prop="job_title" label="职位" min-width="150" />
             <el-table-column prop="company_name" label="公司" min-width="130" />
@@ -491,13 +491,13 @@ async function resetPwd(row) {
   ElMessage.success('密码已重置')
 }
 
-// 页面挂载时加载课程、讲师、职位；申请、订单、用户仅管理员可见，故仅管理员才额外加载
+// 页面挂载时加载课程、讲师、职位；申请审核教师也能看（限本人职位）；订单、用户仅管理员加载
 onMounted(() => {
   loadCourses()
   loadTeachers()
   loadJobs()
+  if (auth.canManage) loadApplications()
   if (auth.isAdmin) {
-    loadApplications()
     loadOrders()
     loadUsers()
   }
