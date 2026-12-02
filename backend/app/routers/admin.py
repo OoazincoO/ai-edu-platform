@@ -119,13 +119,15 @@ def list_users(role: Optional[str] = None, keyword: Optional[str] = None,
 # 接口：PUT /api/admin/users/{user_id} —— 仅管理员
 @router.put("/users/{user_id}", response_model=UserOut)
 def update_user(user_id: int, body: UserAdminIn, db: Session = Depends(get_db),
-                _: User = Depends(admin_only)):
+                admin: User = Depends(admin_only)):
     """管理员修改用户资料，可改昵称/专业/角色/状态（启禁用）/邮箱/电话。
 
     权限：仅管理员（改角色与禁用账号是管理员专属能力，与 auth 的自助改资料区分）。
     参数：路径参数 user_id；body 为 UserAdminIn，只更新非 None 的字段。
-    返回：更新后的 UserOut；用户不存在 404，角色不在
-    student/teacher/admin 三种之内返回 400。
+    自保校验（审计#26，此前全无，admin 一次手滑把自己降权+禁用就能锁死全站）：
+    - 不能修改自己的 role/status；
+    - 不能让系统失去最后一个启用的管理员（降权或禁用最后一名 admin 时拒绝）。
+    返回：更新后的 UserOut；用户不存在 404，角色不合法/触发自保返回 400。
     """
     u = db.get(User, user_id)
     if not u:
@@ -133,6 +135,15 @@ def update_user(user_id: int, body: UserAdminIn, db: Session = Depends(get_db),
     # 角色是权限体系的根，写入前必须白名单校验，防止脏数据造出未知角色
     if body.role not in ("student", "teacher", "admin"):
         raise HTTPException(status_code=400, detail="角色不合法")
+    if user_id == admin.id and (body.role != admin.role or body.status != admin.status):
+        raise HTTPException(status_code=400, detail="不能修改自己的角色或状态")
+    demoting = body.role != "admin" or body.status != 1
+    if u.role == "admin" and u.status == 1 and demoting:
+        others = (db.query(User).filter(User.role == "admin", User.status == 1,
+                                        User.id != u.id).count())
+        if others == 0:
+            raise HTTPException(status_code=400,
+                                detail="系统至少保留一名启用的管理员")
     for f in ("nickname", "major", "role", "status", "email", "phone"):
         v = getattr(body, f)
         if v is not None:
