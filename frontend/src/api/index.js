@@ -80,6 +80,8 @@ export const communityApi = {
   createPost: (data) => http.post('/community/posts', data),
   detail: (id) => http.get(`/community/posts/${id}`),
   reply: (id, content) => http.post(`/community/posts/${id}/reply`, { content }),
+  like: (id) => http.post(`/community/posts/${id}/like`),
+  edit: (id, data) => http.put(`/community/posts/${id}`, data),
   remove: (id) => http.delete(`/community/posts/${id}`)
 }
 

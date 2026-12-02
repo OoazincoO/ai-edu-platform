@@ -43,7 +43,10 @@
           <span>{{ p.nickname || ('用户' + p.user_id) }}</span>
           <span>{{ fmtTime(p.created_at) }}</span>
           <span>回复 {{ p.reply_count }}</span>
-          <el-button v-if="auth.user && p.user_id === auth.user.id" link type="danger"
+          <el-button link :type="p.liked_by_me ? 'primary' : 'default'" @click.stop="toggleLike(p)">
+            点赞 {{ p.like_count || '' }}
+          </el-button>
+          <el-button v-if="auth.user && (p.user_id === auth.user.id || auth.isAdmin)" link type="danger"
             @click.stop="remove(p)">删除</el-button>
         </div>
       </div>
@@ -137,7 +140,15 @@ async function submit() {
   } finally { posting.value = false }
 }
 
-// 删除自己的帖子：二次确认后调接口删除（其回复一并删除），再刷新当前列表
+// 点赞/取消点赞（审计#24）：以后端返回的计数与状态为准更新本地行
+async function toggleLike(p) {
+  if (!auth.isLoggedIn) return ElMessage.warning('请先登录')
+  const res = await communityApi.like(p.id)
+  p.liked_by_me = res.liked
+  p.like_count = res.like_count
+}
+
+// 删除帖子（作者本人或管理员）：二次确认后调接口删除（其回复一并删除），再刷新当前列表
 async function remove(p) {
   await ElMessageBox.confirm('确认删除这条帖子？其回复也会一并删除。', '提示', { type: 'warning' })
   await communityApi.remove(p.id)

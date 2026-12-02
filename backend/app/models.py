@@ -290,6 +290,16 @@ class Notification(Base):
     created_at = Column(DateTime, default=now)  # 通知生成时间
 
 
+class PostLike(Base):
+    """社区点赞表（审计#24）：一个用户对一个帖子/回复只能点一次（唯一约束），再点取消。"""
+    __tablename__ = "edu_post_like"
+    __table_args__ = (UniqueConstraint("user_id", "post_id", name="uq_like_user_post"),)
+    id = Column(Integer, primary_key=True)  # 主键
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 点赞用户
+    post_id = Column(Integer, ForeignKey("edu_qa_post.id"), nullable=False)  # 被点赞的帖子/回复
+    created_at = Column(DateTime, default=now)  # 点赞时间
+
+
 class QAPost(Base):
     """学习社区问答帖（阶段 E 使用，本轮先建表；parent_id 自引用表示回复）。"""
     __tablename__ = "edu_qa_post"

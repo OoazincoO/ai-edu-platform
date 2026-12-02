@@ -13,7 +13,9 @@
           <span>{{ post.nickname || ('用户' + post.user_id) }}</span>
           <span>{{ fmtTime(post.created_at) }}</span>
           <span>共 {{ replies.length }} 条回复</span>
-          <el-button v-if="auth.user && post.user_id === auth.user.id" link type="danger" @click="removePost">删除帖子</el-button>
+          <el-button link :type="post.liked_by_me ? 'primary' : 'default'" @click="toggleLike(post)">点赞 {{ post.like_count || '' }}</el-button>
+          <el-button v-if="auth.user && post.user_id === auth.user.id" link type="primary" @click="openEdit(post, true)">编辑</el-button>
+          <el-button v-if="auth.user && (post.user_id === auth.user.id || auth.isAdmin)" link type="danger" @click="removePost">删除帖子</el-button>
         </div>
         <p class="content">{{ post.content }}</p>
       </el-card>
@@ -25,7 +27,9 @@
           <div class="meta">
             <b class="nick">{{ r.nickname || ('用户' + r.user_id) }}</b>
             <span>{{ fmtTime(r.created_at) }}</span>
-            <el-button v-if="auth.user && r.user_id === auth.user.id" link type="danger" @click="removeReply(r)">删除</el-button>
+            <el-button link :type="r.liked_by_me ? 'primary' : 'default'" @click="toggleLike(r)">点赞 {{ r.like_count || '' }}</el-button>
+            <el-button v-if="auth.user && r.user_id === auth.user.id" link type="primary" @click="openEdit(r, false)">编辑</el-button>
+            <el-button v-if="auth.user && (r.user_id === auth.user.id || auth.isAdmin)" link type="danger" @click="removeReply(r)">删除</el-button>
           </div>
           <p class="content">{{ r.content }}</p>
         </div>
@@ -38,11 +42,21 @@
         <el-alert v-else type="info" :closable="false" title="登录后可回复" />
       </el-card>
     </template>
+
+    <!-- 编辑弹窗（审计#24）：主帖可改标题，回复只改内容 -->
+    <el-dialog v-model="editVisible" title="编辑" width="min(560px, 94vw)">
+      <el-input v-if="editForm.isPost" v-model="editForm.title" placeholder="帖子标题" maxlength="150" show-word-limit />
+      <el-input v-model="editForm.content" type="textarea" :rows="5" placeholder="内容" style="margin-top:10px" />
+      <template #footer>
+        <el-button @click="editVisible = false">取消</el-button>
+        <el-button type="primary" :loading="editing" @click="saveEdit">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
@@ -88,6 +102,40 @@ async function submitReply() {
     replyContent.value = ''
     await load()
   } finally { replying.value = false }
+}
+
+// 点赞/取消点赞（审计#24）
+async function toggleLike(target) {
+  if (!auth.isLoggedIn) return ElMessage.warning('请先登录')
+  const res = await communityApi.like(target.id)
+  target.liked_by_me = res.liked
+  target.like_count = res.like_count
+}
+
+// 编辑弹窗状态：目标帖子/回复、是否主帖与表单内容
+const editVisible = ref(false)
+const editing = ref(false)
+const editForm = reactive({ id: null, isPost: false, title: '', content: '' })
+
+// 打开编辑弹窗并回填
+function openEdit(target, isPost) {
+  Object.assign(editForm, { id: target.id, isPost, title: target.title || '', content: target.content })
+  editVisible.value = true
+}
+
+// 保存编辑：主帖带标题、回复只传内容，成功后重新加载详情
+async function saveEdit() {
+  if (!editForm.content.trim()) return ElMessage.warning('内容不能为空')
+  editing.value = true
+  try {
+    await communityApi.edit(editForm.id, {
+      title: editForm.isPost ? editForm.title : undefined,
+      content: editForm.content
+    })
+    ElMessage.success('已保存')
+    editVisible.value = false
+    await load()
+  } finally { editing.value = false }
 }
 
 // 删除整条帖子：二次确认后删除并返回社区列表页

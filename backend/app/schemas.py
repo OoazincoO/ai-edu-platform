@@ -375,7 +375,8 @@ class QAReplyIn(BaseModel):
 
 
 class QAPostOut(BaseModel):
-    """社区帖子响应：nickname/course_title 为关联补的展示字段，reply_count 为后端统计的回复数，均不在帖子表内。"""
+    """社区帖子响应：nickname/course_title 为关联补的展示字段，reply_count 为后端统计的回复数，
+    like_count/liked_by_me 为点赞统计（审计#24），均不在帖子表内。"""
     model_config = ConfigDict(from_attributes=True)
     id: int
     user_id: int
@@ -387,3 +388,11 @@ class QAPostOut(BaseModel):
     nickname: Optional[str] = None
     course_title: Optional[str] = None
     reply_count: int = 0
+    like_count: int = 0
+    liked_by_me: bool = False
+
+
+class QAPostEditIn(BaseModel):
+    """社区帖子编辑请求（审计#24）：主帖可改标题与内容，回复只改内容（title 忽略）。"""
+    title: Optional[str] = None
+    content: str
