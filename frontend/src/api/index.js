@@ -45,17 +45,20 @@ export const jobApi = {
 }
 
 // AI 助手接口：智能答疑与会话、学习路径、作业批改、学习报告，以及数字人面试的开始、作答、报告与历史
+// AI_TIMEOUT（审计#16）：AI 接口单独放宽到 120 秒——真模型慢响应时全局 30 秒会先掐断，
+// 而后端其实已调用成功（答疑还会落库，重发即重复）；后端 LLM 超时 60 秒小于此值
+const AI_TIMEOUT = 120000
 export const aiApi = {
-  qa: (data) => http.post('/ai/qa', data),
+  qa: (data) => http.post('/ai/qa', data, { timeout: AI_TIMEOUT }),
   qaSessions: () => http.get('/ai/qa/sessions'),
   qaSessionDetail: (sessionId) => http.get(`/ai/qa/sessions/${sessionId}`),
-  learningPath: (data) => http.post('/ai/learning-path', data),
-  grade: (data) => http.post('/ai/grade', data),
+  learningPath: (data) => http.post('/ai/learning-path', data, { timeout: AI_TIMEOUT }),
+  grade: (data) => http.post('/ai/grade', data, { timeout: AI_TIMEOUT }),
   gradeHistory: () => http.get('/ai/grade/history'),
   gradeRecords: (params) => http.get('/ai/grade/records', { params }),
-  report: (period) => http.get('/ai/report', { params: { period } }),
-  interviewStart: (data) => http.post('/ai/interview/start', data),
-  interviewAnswer: (data) => http.post('/ai/interview/answer', data),
+  report: (period) => http.get('/ai/report', { params: { period }, timeout: AI_TIMEOUT }),
+  interviewStart: (data) => http.post('/ai/interview/start', data, { timeout: AI_TIMEOUT }),
+  interviewAnswer: (data) => http.post('/ai/interview/answer', data, { timeout: AI_TIMEOUT }),
   interviewReport: (sessionId) => http.get(`/ai/interview/${sessionId}/report`),
   interviewHistory: () => http.get('/ai/interview/history')
 }

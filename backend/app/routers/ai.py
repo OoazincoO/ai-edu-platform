@@ -122,6 +122,9 @@ def qa(body: QAIn, user: User = Depends(get_current_user), db: Session = Depends
     history = (db.query(AIChatLog)
                .filter(AIChatLog.user_id == user.id, AIChatLog.session_id == session_id)
                .order_by(AIChatLog.id).all())
+    # 上下文窗口控制（审计#15）：拼 prompt 只带最近 10 轮（20 条），
+    # 避免长会话 token 成本线性膨胀、迟早超上下文；落库仍是全量，不影响回看
+    history = history[-20:]
     prompt = (f"课程上下文：{_course_context(course)}\n"
               f"历史对话：{[ (h.role, h.content) for h in history ]}\n学生提问：{body.question}")
     # AI 降级判断点：llm 结果存在且 answer 非空才算真实模型成功

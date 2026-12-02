@@ -5,7 +5,8 @@
 - LLM_BASE_URL：兼容协议的服务地址，默认 https://api.openai.com/v1
   （DeepSeek、通义千问、智谱、Kimi 等均提供 OpenAI 兼容地址，换地址与模型即可）
 - LLM_MODEL：模型名，默认 gpt-4o-mini
-- LLM_TIMEOUT：单次调用超时秒数，默认 30
+- LLM_TIMEOUT：单次调用超时秒数，默认 60（须小于前端 AI 接口的 120 秒超时，
+  避免模型慢响应时前端先掐断、后端实际已调用成功，审计#16）
 
 generate(prompt, schema) 约定：要求模型只返回 JSON 对象，解析成功返回 dict；
 无 Key / 网络错误 / 超时 / 非 JSON / 非对象 一律返回 None，由调用方降级。
@@ -58,11 +59,11 @@ def generate(prompt: str, schema: Optional[dict] = None) -> Optional[dict]:
         return None
     base_url = os.getenv("LLM_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
     model = os.getenv("LLM_MODEL", DEFAULT_MODEL)
-    # 超时配置写错（非数字）时不让整个调用崩掉，回退默认 30 秒
+    # 超时配置写错（非数字）时不让整个调用崩掉，回退默认 60 秒
     try:
-        timeout = float(os.getenv("LLM_TIMEOUT", "30"))
+        timeout = float(os.getenv("LLM_TIMEOUT", "60"))
     except ValueError:
-        timeout = 30.0
+        timeout = 60.0
     schema_hint = ""
     if schema:
         keys = "、".join(schema.keys()) if isinstance(schema, dict) else str(schema)
