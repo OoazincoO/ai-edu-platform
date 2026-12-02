@@ -16,8 +16,8 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import (Comment, Course, CourseChapter, CourseOrder, Favorite,
-                      LearnRecord, Teacher, User)
+from ..models import (ChapterCompletion, Comment, Course, CourseChapter,
+                      CourseOrder, Favorite, LearnRecord, Teacher, User)
 from ..schemas import (ChapterOut, CommentIn, CommentOut, CourseIn, CourseOut,
                        LearnRecordOut, OrderOut, ProgressIn)
 from ..security import get_current_user, get_optional_user, require_roles
@@ -211,6 +211,13 @@ def course_detail(course_id: int, db: Session = Depends(get_db),
             LearnRecord.course_id == course_id).first()
         if rec:
             result["learn_record"] = LearnRecordOut.model_validate(rec)
+        # 已学完的章节 id 列表：详情页据此打「已完成」标记（审计#6）
+        result["completed_chapter_ids"] = [
+            cc.chapter_id for cc in db.query(ChapterCompletion).filter(
+                ChapterCompletion.user_id == user.id,
+                ChapterCompletion.course_id == course_id).all()]
+    else:
+        result["completed_chapter_ids"] = []
     return result
 
 
@@ -413,29 +420,89 @@ def pay_order(order_id: int, user: User = Depends(get_current_user),
     return {"msg": "支付成功，已开始学习"}
 
 
+def _get_my_record(db: Session, user: User, course_id: int) -> LearnRecord:
+    """辅助函数：取当前用户在某课程的学习记录，没有返回 404；已冻结（订单退款/取消）返回 400。"""
+    rec = db.query(LearnRecord).filter(
+        LearnRecord.user_id == user.id, LearnRecord.course_id == course_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="尚未开始学习该课程")
+    if rec.status == "已冻结":
+        raise HTTPException(status_code=400, detail="该课程订单已退款/取消，学习记录已冻结")
+    return rec
+
+
+def _recompute_progress(db: Session, rec: LearnRecord):
+    """按章节完成数折算进度（审计#6）：progress = 已完成章数 / 总章数 × 100。
+
+    无章节的课程不折算（保留原进度）；状态随进度流转：满 100 为「已完成」。
+    """
+    total = db.query(CourseChapter).filter(
+        CourseChapter.course_id == rec.course_id).count()
+    if total:
+        done = db.query(ChapterCompletion).filter(
+            ChapterCompletion.user_id == rec.user_id,
+            ChapterCompletion.course_id == rec.course_id).count()
+        rec.progress = round(done / total * 100, 1)
+    rec.status = "已完成" if rec.progress >= 100 else "学习中"
+
+
+# 接口：POST /api/courses/{course_id}/chapters/{chapter_id}/complete —— 需登录
+@router.post("/{course_id}/chapters/{chapter_id}/complete",
+             response_model=LearnRecordOut)
+def complete_chapter(course_id: int, chapter_id: int,
+                     user: User = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    """学完一章：落完成记录并由服务端折算进度（审计#6 的进度主入口）。
+
+    权限：需登录且已有学习记录。章节必须属于本课程（否则 404）。
+    幂等：重复完成同一章不重复计数、不重复累加时长。首次完成时：
+    累计学习时长 += 章节时长，last_chapter_id 推进到本章（供续学定位），
+    进度按完成占比重算。返回更新后的学习记录。
+    """
+    rec = _get_my_record(db, user, course_id)
+    ch = db.get(CourseChapter, chapter_id)
+    if not ch or ch.course_id != course_id:
+        raise HTTPException(status_code=404, detail="章节不存在")
+    done = db.query(ChapterCompletion).filter(
+        ChapterCompletion.user_id == user.id,
+        ChapterCompletion.course_id == course_id,
+        ChapterCompletion.chapter_id == chapter_id).first()
+    if not done:
+        db.add(ChapterCompletion(user_id=user.id, course_id=course_id,
+                                 chapter_id=chapter_id))
+        rec.study_minutes += ch.duration_minutes or 0
+        rec.last_chapter_id = chapter_id
+        db.flush()
+        _recompute_progress(db, rec)
+    db.commit()
+    db.refresh(rec)
+    return rec
+
+
 # 接口：PUT /api/courses/{course_id}/progress —— 需登录
 @router.put("/{course_id}/progress", response_model=LearnRecordOut)
 def update_progress(course_id: int, body: ProgressIn,
                     user: User = Depends(get_current_user),
                     db: Session = Depends(get_db)):
-    """更新学习进度。
+    """更新学习进度（兼容入口；主入口已改为章节完成驱动，见 complete 接口）。
 
     权限：需登录；只更新当前用户自己的学习记录（查不到记录返回 404，
     表示尚未选课）。参数：body 为 ProgressIn（progress 0-100、
     可选 last_chapter_id 最近学到的章节、可选 study_minutes 本次新增时长）。
-    计算口径：study_minutes 是增量累加而非覆盖；进度状态流转——
-    progress>=100 置「已完成」，否则置「学习中」。
+    可信度校验（审计#6，此前全部缺失）：进度只增不减（倒退 400）；
+    last_chapter_id 必须属于本课程章节（写不存在的 id 返回 400）；
+    study_minutes 由 schema 保证为正且单次 ≤600，增量累加。
     返回：更新后的 LearnRecordOut。
     """
-    rec = db.query(LearnRecord).filter(
-        LearnRecord.user_id == user.id, LearnRecord.course_id == course_id).first()
-    if not rec:
-        raise HTTPException(status_code=404, detail="尚未开始学习该课程")
-    if not 0 <= body.progress <= 100:
-        raise HTTPException(status_code=400, detail="进度须在 0-100 之间")
-    rec.progress = body.progress
+    rec = _get_my_record(db, user, course_id)
+    if body.progress < rec.progress:
+        raise HTTPException(status_code=400, detail="学习进度不能倒退")
     if body.last_chapter_id is not None:
+        ch = db.get(CourseChapter, body.last_chapter_id)
+        if not ch or ch.course_id != course_id:
+            raise HTTPException(status_code=400, detail="章节不属于本课程")
         rec.last_chapter_id = body.last_chapter_id
+    rec.progress = body.progress
     if body.study_minutes:
         rec.study_minutes += body.study_minutes
     rec.status = "已完成" if body.progress >= 100 else "学习中"

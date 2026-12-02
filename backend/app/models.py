@@ -103,6 +103,24 @@ class CourseChapter(Base):
     course = relationship("Course", back_populates="chapters")  # 所属课程对象
 
 
+class ChapterCompletion(Base):
+    """章节完成记录表：学生学完一章落一条，学习进度由完成数/总章数折算（审计#6）。
+
+    唯一约束保证同一学生对同一章节只有一条完成记录，重复点「学完本章」
+    幂等。此前进度靠学生自填滑杆（可直填 100%、可倒退、时长可填负数），
+    学习报告/路径/薄弱点的数据源头不可信；改为完成事件驱动后，进度、
+    状态与累计时长（按章节时长累加）都由服务端按事实计算。
+    """
+    __tablename__ = "edu_chapter_completion"
+    __table_args__ = (UniqueConstraint("user_id", "course_id", "chapter_id",
+                                       name="uq_completion_user_chapter"),)
+    id = Column(Integer, primary_key=True)  # 主键
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 学生
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=False)  # 课程
+    chapter_id = Column(Integer, ForeignKey("edu_course_chapter.id"), nullable=False)  # 章节
+    created_at = Column(DateTime, default=now)  # 完成时间
+
+
 class CourseOrder(Base):
     """课程订单表：学生购买付费课程的订单记录。
 

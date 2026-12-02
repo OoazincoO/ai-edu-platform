@@ -5,27 +5,24 @@
       <el-tabs v-model="tab">
         <el-tab-pane label="学习记录" name="learning">
           <el-empty v-if="learning.length === 0" description="还没有学习记录，去课程广场选课吧" />
-          <el-table v-else :data="learning" style="width:100%" stripe>
-            <el-table-column prop="course_title" label="课程" min-width="180" />
-            <el-table-column label="进度" min-width="220">
-              <template #default="{ row }">
-                <el-progress :percentage="Math.round(row.progress)" :status="row.progress >= 100 ? 'success' : ''" />
-              </template>
-            </el-table-column>
-            <el-table-column prop="study_minutes" label="学习时长(分钟)" width="130" />
-            <el-table-column prop="status" label="状态" width="90" />
-            <el-table-column label="更新进度" width="230">
-              <template #default="{ row }">
-                <el-slider v-model="row._newProgress" :min="0" :max="100" style="width:110px;display:inline-block;vertical-align:middle" />
-                <el-button size="small" type="primary" @click="saveProgress(row)">保存</el-button>
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="90">
-              <template #default="{ row }">
-                <el-button link type="primary" @click="router.push(`/courses/${row.course_id}`)">去学习</el-button>
-              </template>
-            </el-table-column>
-          </el-table>
+          <template v-else>
+            <p class="meta" style="margin:0 0 10px">学习进度由章节完成情况自动计算：在课程详情页点「学完本章」即可推进，不再手工填写。</p>
+            <el-table :data="learning" style="width:100%" stripe>
+              <el-table-column prop="course_title" label="课程" min-width="180" />
+              <el-table-column label="进度" min-width="220">
+                <template #default="{ row }">
+                  <el-progress :percentage="Math.round(row.progress)" :status="row.progress >= 100 ? 'success' : ''" />
+                </template>
+              </el-table-column>
+              <el-table-column prop="study_minutes" label="学习时长(分钟)" width="130" />
+              <el-table-column prop="status" label="状态" width="90" />
+              <el-table-column label="操作" width="90">
+                <template #default="{ row }">
+                  <el-button link type="primary" @click="router.push(`/courses/${row.course_id}`)">去学习</el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </template>
         </el-tab-pane>
 
         <el-tab-pane label="我的收藏" name="favorites">
@@ -94,24 +91,15 @@ const orders = ref([])
 // 把后端时间字符串格式化为「年-月-日 时:分」展示
 function fmtTime(t) { return t ? String(t).replace('T', ' ').slice(0, 16) : '' }
 
-// 并行加载学习记录、两类收藏与订单；学习记录额外派生 _newProgress 供滑杆编辑新进度
+// 并行加载学习记录、两类收藏与订单
 async function load() {
   const [l, fc, fj, o] = await Promise.all([
     courseApi.myLearning(), courseApi.myFavorites(), jobApi.myFavorites(), courseApi.myOrders()
   ])
-  learning.value = l.map((r) => ({ ...r, _newProgress: Math.round(r.progress) }))
+  learning.value = l
   favCourses.value = fc
   favJobs.value = fj
   orders.value = o
-}
-
-// 保存某条学习记录的新进度，并用后端返回的记录同步该行的进度、状态与学习时长
-async function saveProgress(row) {
-  const rec = await courseApi.updateProgress(row.course_id, { progress: row._newProgress })
-  row.progress = rec.progress
-  row.status = rec.status
-  row.study_minutes = rec.study_minutes
-  ElMessage.success('进度已更新')
 }
 
 // 支付待支付订单：成功后重新加载全部数据并切回学习记录页签查看新课程

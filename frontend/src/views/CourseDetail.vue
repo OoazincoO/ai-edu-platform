@@ -42,13 +42,21 @@
       <el-card class="block">
         <h3>课程目录</h3>
         <el-empty v-if="chapters.length === 0" description="暂无目录" />
-        <el-table v-else :data="chapters" :show-header="false" style="width:100%">
+        <el-table v-else :data="chapters" :show-header="false" style="width:100%" :row-class-name="chapterRowClass">
           <el-table-column prop="sort" label="序" width="50" />
           <el-table-column prop="title" label="章节" />
           <el-table-column prop="duration_minutes" label="时长" width="110">
             <template #default="{ row }">{{ row.duration_minutes }} 分钟</template>
           </el-table-column>
+          <el-table-column label="学习状态" width="190">
+            <template #default="{ row }">
+              <el-tag v-if="learnRecord && row.id === learnRecord.last_chapter_id" type="warning" size="small">学到这里</el-tag>
+              <el-tag v-if="completedIds.includes(row.id)" type="success" size="small" style="margin-left:4px">已完成</el-tag>
+              <el-button v-else-if="learnRecord" size="small" type="primary" link @click="completeChapter(row)">学完本章</el-button>
+            </template>
+          </el-table-column>
         </el-table>
+        <p v-if="learnRecord" class="meta" style="margin-top:8px">进度按已学完的章节数自动计算（当前 {{ Math.round(learnRecord.progress) }}%），学完一章点一次「学完本章」即可。</p>
       </el-card>
 
       <el-card class="block">
@@ -95,7 +103,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
@@ -119,6 +127,8 @@ const comments = ref([])
 // 当前用户是否已收藏本课程、已有的学习记录（有则表示已开始学习）
 const isFavorite = ref(false)
 const learnRecord = ref(null)
+// 已学完的章节 ID 列表（后端按完成记录返回，审计#6）
+const completedIds = ref([])
 // 发表评论表单：评分与内容
 const commentForm = reactive({ rating: 5, content: '' })
 
@@ -141,7 +151,24 @@ async function load() {
     comments.value = res.comments || []
     isFavorite.value = !!res.is_favorite
     learnRecord.value = res.learn_record
+    completedIds.value = res.completed_chapter_ids || []
   } finally { loading.value = false }
+  // 续学定位（审计#7）：把上次学到的章节滚动到可见位置
+  await nextTick()
+  document.querySelector('.last-chapter-row')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+}
+
+// 章节行样式：上次学到的章节高亮（配合上方的滚动定位实现断点续学）
+function chapterRowClass({ row }) {
+  return learnRecord.value && row.id === learnRecord.value.last_chapter_id ? 'last-chapter-row' : ''
+}
+
+// 学完本章：调完成后端按完成占比重算进度，本地同步学习记录与完成标记
+async function completeChapter(row) {
+  const rec = await courseApi.completeChapter(id, row.id)
+  learnRecord.value = rec
+  if (!completedIds.value.includes(row.id)) completedIds.value.push(row.id)
+  ElMessage.success(`已学完本章，当前进度 ${Math.round(rec.progress)}%`)
 }
 
 // 登录校验：未登录时提示并跳登录页（带回跳地址），返回是否已登录，供收藏/学习等操作前调用
@@ -215,4 +242,5 @@ onMounted(load)
 .comment { border-top: 1px solid #ebeef5; padding: 10px 0; }
 .c-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .price { color: #f56c6c; font-size: 18px; }
+:deep(.last-chapter-row) { background: #fdf6ec; }
 </style>
