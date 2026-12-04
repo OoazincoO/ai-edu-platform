@@ -206,6 +206,7 @@ def course_detail(course_id: int, db: Session = Depends(get_db),
     is_favorite 与学习记录 learn_record（数据范围限定当前用户）。
     返回：{"course", "teacher", "chapters", "comments",
     "is_favorite", "learn_record"}；课程不存在返回 404。
+    付费课程未购时额外返回 content_locked=true 且章节的视频/文档地址为空。
     """
     c = get_course_or_404(db, course_id)
     comments = (db.query(Comment).filter(Comment.course_id == course_id)
@@ -241,6 +242,21 @@ def course_detail(course_id: int, db: Session = Depends(get_db),
                 ChapterCompletion.course_id == course_id).all()]
     else:
         result["completed_chapter_ids"] = []
+    # 付费未购锁定：付费课程在付费成功（生成学习记录）前，章节内容不下发——
+    # 视频/文档地址一律抹掉，前端只看得到目录标题；管理员与本课讲师不受限。
+    locked = False
+    if not c.is_free:
+        if user is None:
+            locked = True
+        elif user.role == "admin" or (c.teacher and c.teacher.user_id == user.id):
+            locked = False
+        else:
+            locked = result["learn_record"] is None
+    if locked:
+        for ch_out in result["chapters"]:
+            ch_out.video_url = None
+            ch_out.doc_url = None
+    result["content_locked"] = locked
     return result
 
 

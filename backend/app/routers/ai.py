@@ -13,10 +13,12 @@
 #   POST /interview/start 开始数字人面试；POST /interview/answer 提交作答；
 #   GET /interview/history 面试历史；GET /interview/{session_id}/report 面试报告。
 import ast
+import hashlib
 import json
 import re
 import uuid
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -24,8 +26,8 @@ from sqlalchemy.orm import Session
 
 from .. import llm_client
 from ..database import get_db
-from ..models import (AIChatLog, Course, GradeRecord, InterviewRecord, Job,
-                      LearnRecord, Teacher, User)
+from ..models import (AIChatLog, Course, CourseTopology, GradeRecord,
+                      InterviewRecord, Job, LearnRecord, Teacher, User)
 from ..schemas import (GradeIn, GradeRecordOut, InterviewAnswerIn,
                        InterviewStartIn, LearningPathIn, QAIn)
 from ..security import get_current_user, require_roles
@@ -40,6 +42,187 @@ def _llm(prompt: str, schema: Optional[dict] = None) -> Optional[dict]:
     except Exception:
         return None
     return result if isinstance(result, dict) else None
+
+
+# ================= 0. 课程知识拓扑（按课程内容生成） =================
+# 拓扑图不是写死的章节直线：节点与前置边由课程的真实内容生成——
+# 章节标题 + 每章讲义（老师上传/挂载的文档）里的「学习要点」。
+# 优先大模型提炼知识点与依赖关系；无 Key/失败时规则生成（取讲义要点、
+# 章内顺序相连、章间桥接、关键词重叠补跨章边）。结果按内容哈希缓存，
+# 老师修改章节或讲义后哈希变化、自动重新生成。
+
+def _chapter_doc_points(chapter) -> list:
+    """读取章节讲义中本章「学习要点」条目（仅本站托管的 /docs/*.html）。
+
+    讲义文件在仓库 frontend/public 下（与后端同仓库部署）；外部文档、
+    文件缺失或小节对不上时返回空列表，生成时自动退回只用章节标题。
+    """
+    url = (chapter.doc_url or "").split("#")[0].split("?")[0]
+    if not url.startswith("/docs/") or not url.endswith(".html"):
+        return []
+    path = Path(__file__).resolve().parents[3] / "frontend" / "public" / url.lstrip("/")
+    try:
+        html = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    sec = re.search(rf'<section id="ch{chapter.sort}">(.*?)</section>', html, re.S)
+    if not sec:
+        return []
+    items = re.findall(r"<li>(.*?)</li>", sec.group(1), re.S)
+    return [re.sub(r"<[^>]+>", "", it).strip() for it in items if it.strip()]
+
+
+_POINT_VERBS = ("系统掌握", "了解", "建立", "熟悉", "明确", "掌握", "理解",
+                "跟随", "梳理", "完成", "学会", "认识", "使用", "通过")
+
+
+def _shorten_point(text: str) -> str:
+    """把讲义要点长句压缩成拓扑节点标签：去掉句首动词、截到首个分句，
+    仍过长时优先在「的/与/和」处断开，最长 18 字。"""
+    t = (text or "").strip()
+    for v in _POINT_VERBS:
+        if t.startswith(v):
+            t = t[len(v):]
+            break
+    t = re.split(r"[，：:；。]", t)[0].strip()
+    if len(t) > 18:
+        cut = max(t.rfind("的", 6, 18), t.rfind("与", 6, 18), t.rfind("和", 6, 18))
+        t = t[:cut] if cut > 6 else t[:18]
+    return t.rstrip(" →·、」』）)") or (text or "")[:12]
+
+
+def _rule_topology(chapters, points_by_chapter) -> dict:
+    """规则生成拓扑：每章取讲义要点为知识点（无讲义时拆章节标题），
+    章内按顺序相连、相邻章桥接，再按 3 字片段重叠补跨章前置边。"""
+    nodes, edges = [], []
+    per_chapter_ids = []
+    for ch in chapters:
+        labels = [_shorten_point(p) for p in (points_by_chapter.get(ch.id) or [])[:4]]
+        labels = [lb for lb in dict.fromkeys(labels) if lb]
+        if not labels:
+            base = re.sub(r"^第[一二三四五六七八九十\d]+章\s*", "", ch.title or "")
+            labels = [p for p in re.split(r"[与和及、]", base) if p][:3] or [base[:12]]
+        ids = []
+        for lb in labels:
+            nid = f"n{len(nodes) + 1}"
+            nodes.append({"id": nid, "label": lb, "chapter_id": ch.id,
+                          "chapter_sort": ch.sort})
+            ids.append(nid)
+        edges += [{"from": a, "to": b} for a, b in zip(ids, ids[1:])]
+        per_chapter_ids.append(ids)
+    for prev, cur in zip(per_chapter_ids, per_chapter_ids[1:]):
+        if prev and cur:
+            edges.append({"from": prev[-1], "to": cur[0]})
+    # 跨章关键词重叠：后章知识点与前章知识点共享 3 字片段 → 补一条前置边（上限 6 条）
+    def grams(s):
+        return {s[i:i + 3] for i in range(max(0, len(s) - 2))}
+    node_by_id = {n["id"]: n for n in nodes}
+    have = {(e["from"], e["to"]) for e in edges}
+    cross = 0
+    for later in nodes:
+        for earlier in nodes:
+            if earlier["chapter_sort"] >= later["chapter_sort"]:
+                continue
+            if (earlier["id"], later["id"]) in have or cross >= 6:
+                continue
+            if grams(earlier["label"]) & grams(later["label"]):
+                edges.append({"from": earlier["id"], "to": later["id"]})
+                have.add((earlier["id"], later["id"]))
+                cross += 1
+    return {"nodes": nodes, "edges": edges}
+
+
+def _llm_topology(course, chapters, points_by_chapter) -> Optional[dict]:
+    """大模型生成拓扑：把课程真实内容喂给模型提炼知识点与前置边，
+    返回前严格校验（节点标注章节、边两端存在、无自环、数量封顶）。"""
+    lines = [f"课程《{course.title}》：{course.intro or ''}"]
+    for ch in chapters:
+        pts = points_by_chapter.get(ch.id) or []
+        lines.append(f"chapter_sort={ch.sort}《{ch.title}》学习要点："
+                     + ("；".join(pts) if pts else "（无讲义要点，按章节标题理解）"))
+    prompt = ("你是课程知识结构分析师。根据下面这门课的真实内容（章节与讲义要点），"
+              "提炼一张知识拓扑图：每章提炼 2-4 个知识点（label 不超过 10 个字），"
+              "每个知识点标注所属章节的 chapter_sort；edges 表示前置关系"
+              "（先学 from 才能学 to），要包含章内顺序与跨章依赖。\n" + "\n".join(lines))
+    data = _llm(prompt, {"nodes": "知识点数组，元素含 id、label、chapter_sort",
+                         "edges": "前置边数组，元素含 from、to（均为节点 id）"})
+    if not data or not isinstance(data.get("nodes"), list):
+        return None
+    sort_to_id = {ch.sort: ch.id for ch in chapters}
+    nodes, seen = [], set()
+    for raw in data["nodes"][:24]:
+        if not isinstance(raw, dict) or not raw.get("label"):
+            continue
+        try:
+            sort = int(raw.get("chapter_sort"))
+        except (TypeError, ValueError):
+            continue
+        if sort not in sort_to_id:
+            continue
+        nid = str(raw.get("id") or f"n{len(nodes) + 1}")
+        if nid in seen:
+            nid = f"n{len(nodes) + 1}"
+        seen.add(nid)
+        nodes.append({"id": nid, "label": str(raw["label"])[:16],
+                      "chapter_id": sort_to_id[sort], "chapter_sort": sort})
+    if len(nodes) < len(chapters):
+        return None
+    ids = {n["id"] for n in nodes}
+    edges, seen_e = [], set()
+    for raw in (data.get("edges") or [])[:40]:
+        if not isinstance(raw, dict):
+            continue
+        a, b = str(raw.get("from")), str(raw.get("to"))
+        if a in ids and b in ids and a != b and (a, b) not in seen_e:
+            edges.append({"from": a, "to": b})
+            seen_e.add((a, b))
+    return {"nodes": nodes, "edges": edges}
+
+
+# 接口：GET /api/ai/topology/{course_id} —— 需登录
+@router.get("/topology/{course_id}")
+def course_topology(course_id: int, user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """按课程内容生成知识拓扑图（节点=知识点、边=前置关系）。
+
+    内容指纹（课程标题/简介 + 各章标题 + 讲义要点）未变时直接返回缓存；
+    变化时重新生成并回写缓存，老师改内容后学生看到的拓扑随之更新。
+    """
+    course = db.get(Course, course_id)
+    if not course:
+        raise HTTPException(404, "课程不存在")
+    chapters = sorted(course.chapters, key=lambda c: c.sort)
+    if not chapters:
+        return {"nodes": [], "edges": [], "source": "rule-mock", "cached": False}
+    # 付费未购锁定（与课程详情同一口径）：讲义要点属于付费内容，未购时
+    # 拓扑只按公开的章节标题生成，不读取讲义；管理员与本课讲师不受限。
+    locked = False
+    if not course.is_free and user.role != "admin":
+        is_owner = bool(course.teacher and course.teacher.user_id == user.id)
+        has_record = db.query(LearnRecord).filter(
+            LearnRecord.user_id == user.id,
+            LearnRecord.course_id == course_id).first() is not None
+        locked = not is_owner and not has_record
+    points_by_chapter = {ch.id: ([] if locked else _chapter_doc_points(ch))
+                         for ch in chapters}
+    fingerprint = (course.title or "") + "|" + (course.intro or "") + "|" + "|".join(
+        f"{ch.sort}:{ch.title}:" + "/".join(points_by_chapter[ch.id]) for ch in chapters)
+    content_hash = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()
+    cache = db.query(CourseTopology).filter_by(course_id=course_id).first()
+    if cache and cache.content_hash == content_hash and cache.graph_json:
+        return {**json.loads(cache.graph_json), "source": cache.source, "cached": True}
+    graph = _llm_topology(course, chapters, points_by_chapter)
+    source = "llm"
+    if graph is None:
+        graph = _rule_topology(chapters, points_by_chapter)
+        source = "rule-mock"
+    if cache:
+        cache.content_hash, cache.graph_json, cache.source = content_hash, json.dumps(graph, ensure_ascii=False), source
+    else:
+        db.add(CourseTopology(course_id=course_id, content_hash=content_hash,
+                              graph_json=json.dumps(graph, ensure_ascii=False), source=source))
+    db.commit()
+    return {**graph, "source": source, "cached": False}
 
 
 # ================= 1. 智能答疑 =================

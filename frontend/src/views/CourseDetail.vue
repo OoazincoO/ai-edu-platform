@@ -45,7 +45,21 @@
         <h3>学习进度</h3>
         <div class="progress-flex">
           <div class="topo">
-            <svg :viewBox="`0 0 ${topoWidth} 128`" class="topo-svg" role="img" aria-label="学习进度拓扑图">
+            <svg v-if="graphLayout" :viewBox="`0 0 ${graphLayout.W} ${graphLayout.H}`" class="topo-svg" role="img" aria-label="课程知识拓扑图">
+              <defs>
+                <marker id="topoArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8" />
+                </marker>
+              </defs>
+              <line v-for="(e, i) in graphLayout.edges" :key="'ge' + i" :x1="e.x1" :y1="e.y1" :x2="e.x2" :y2="e.y2" :stroke="e.done ? '#22c55e' : '#cbd5e1'" stroke-width="2" marker-end="url(#topoArrow)" />
+              <g v-for="p in graphLayout.list" :key="p.id">
+                <text :x="p.x" :y="p.y - 33" text-anchor="middle" font-size="11" fill="#9ca3af">第{{ p.chapter_sort }}章</text>
+                <rect :x="p.x - 79" :y="p.y - 24" width="158" height="48" rx="12" :fill="p.color" />
+                <text :x="p.x" :y="p.y - 1" text-anchor="middle" fill="#fff" font-size="12.5" font-weight="600">{{ p.line1 }}</text>
+                <text v-if="p.line2" :x="p.x" :y="p.y + 16" text-anchor="middle" fill="#fff" font-size="12.5" font-weight="600">{{ p.line2 }}</text>
+              </g>
+            </svg>
+            <svg v-else :viewBox="`0 0 ${topoWidth} 128`" class="topo-svg" role="img" aria-label="学习进度拓扑图">
               <line v-for="(e, i) in topoEdges" :key="'e' + i" :x1="e.x1" y1="44" :x2="e.x2" y2="44" :stroke="e.done ? '#22c55e' : '#d1d5db'" stroke-width="4" stroke-linecap="round" />
               <g v-for="n in topoNodes" :key="n.id">
                 <circle :cx="n.x" cy="44" r="24" :fill="n.color" stroke="#fff" stroke-width="3" />
@@ -55,6 +69,7 @@
               </g>
             </svg>
             <p class="meta">{{ progressSummary }}</p>
+            <p v-if="graphLayout" class="meta">{{ contentLocked ? '付费未购：知识拓扑仅按公开的章节目录生成，付费成功后将按讲义内容细化。' : `知识拓扑按本课章节与讲义要点自动生成（${topoSource === 'llm' ? '大模型提炼' : '规则生成'}）：节点是知识点、颜色对应章节学习状态，箭头表示前置关系——先学箭头尾、再学箭头头。` }}</p>
           </div>
           <div class="reco">
             <h4>学习进度推荐</h4>
@@ -69,17 +84,21 @@
 
       <el-card class="block">
         <h3>课程目录</h3>
-        <p class="meta" style="margin:4px 0 8px">点章节行左侧的展开箭头，可观看本章视频或打开本章文档。</p>
+        <p class="meta" style="margin:4px 0 8px">点章节行左侧的展开箭头，可在本页内观看本章视频、阅读本章文档，不用跳出当前页面。</p>
         <el-empty v-if="chapters.length === 0" description="暂无目录" />
         <el-table v-else :data="chapters" :show-header="false" style="width:100%" :row-class-name="chapterRowClass">
           <el-table-column type="expand">
             <template #default="{ row }">
               <div class="ch-media">
-                <video v-if="row.video_url" :src="row.video_url" controls preload="metadata" class="ch-video"></video>
-                <div v-else class="ch-video-empty">课程视频位 · 讲师尚未上传本章视频</div>
-                <div v-if="row.doc_url" class="ch-doc">
-                  <a :href="row.doc_url" target="_blank" rel="noopener">打开本章文档</a>
-                </div>
+                <div v-if="contentLocked" class="ch-locked">本课为付费课程：付费成功后即可观看本章视频、阅读本章文档。</div>
+                <template v-else>
+                  <video v-if="row.video_url" :src="row.video_url" controls preload="metadata" class="ch-video"></video>
+                  <div v-else class="ch-video-empty">课程视频位 · 讲师尚未上传本章视频</div>
+                  <div v-if="row.doc_url" class="ch-doc">
+                    <p class="ch-doc-title">本章文档（在本页内阅读）</p>
+                    <iframe :src="row.doc_url" class="ch-doc-frame" title="本章文档"></iframe>
+                  </div>
+                </template>
               </div>
             </template>
           </el-table-column>
@@ -151,7 +170,7 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
-import { courseApi } from '../api'
+import { aiApi, courseApi } from '../api'
 import { useAuthStore } from '../store/auth'
 import { coverFor } from '../utils/covers'
 import AiCompanion from '../components/AiCompanion.vue'
@@ -175,6 +194,8 @@ const isFavorite = ref(false)
 const learnRecord = ref(null)
 // 已学完的章节 ID 列表（后端按完成记录返回，审计#6）
 const completedIds = ref([])
+// 付费未购锁定（后端判定）：锁定时章节视频/文档地址不下发，展开区只显示购买提示
+const contentLocked = ref(false)
 // 发表评论表单：评分与内容
 const commentForm = reactive({ rating: 5, content: '' })
 // 当前用户在本课已有的评论（一人一评，有则再次提交为更新）
@@ -231,6 +252,56 @@ const topoEdges = computed(() => topoNodes.value.slice(1).map((n, i) => ({
   x1: topoNodes.value[i].x + 26, x2: n.x - 26,
   done: completedIds.value.includes(sortedChapters.value[i].id)
 })))
+// ---- 课程知识拓扑（后端按课程内容生成：章节 + 讲义要点 → 知识点与前置边） ----
+// 登录后拉取；未登录或拉取失败时 topoGraph 为空，页面回退到上方章节链图
+const topoGraph = ref(null)
+const topoSource = ref('')
+// 知识点标签拆两行（每行约 9 字），与后端 18 字上限对应
+function wrapPointLabel(label) {
+  const t = label || ''
+  return t.length <= 9 ? [t, ''] : [t.slice(0, 9), t.slice(9, 18)]
+}
+// 分层布局：depth = 从任一起点到该节点的最长前置路径；同层节点纵向均分，
+// 节点颜色沿用章节学习状态（done/current/next/todo），边在源章节学完时变绿
+const graphLayout = computed(() => {
+  const g = topoGraph.value
+  if (!g || !g.nodes?.length) return null
+  const depth = {}
+  g.nodes.forEach((n) => { depth[n.id] = 0 })
+  for (let k = 0; k < g.nodes.length; k++) {
+    (g.edges || []).forEach((e) => {
+      if (depth[e.from] !== undefined && depth[e.to] !== undefined && depth[e.to] < depth[e.from] + 1) {
+        depth[e.to] = depth[e.from] + 1
+      }
+    })
+  }
+  const cols = {}
+  g.nodes.forEach((n) => { (cols[depth[n.id]] = cols[depth[n.id]] || []).push(n) })
+  const keys = Object.keys(cols).map(Number).sort((a, b) => a - b)
+  const maxRows = Math.max(...keys.map((k) => cols[k].length))
+  const H = Math.max(210, maxRows * 98)
+  const W = keys.length * 204 + 20
+  const pos = {}
+  const list = []
+  const chOf = {}
+  keys.forEach((k, ci) => {
+    cols[k].forEach((n, ri) => {
+      chOf[n.id] = n.chapter_id
+      const ch = sortedChapters.value.find((c) => c.id === n.chapter_id)
+      const st = ch ? STATE_STYLE[chapterState(ch)] : STATE_STYLE.todo
+      const [line1, line2] = wrapPointLabel(n.label)
+      const p = { id: n.id, x: 102 + ci * 204, y: (ri + 0.5) * (H / cols[k].length), color: st.color, line1, line2, chapter_sort: n.chapter_sort }
+      pos[n.id] = p
+      list.push(p)
+    })
+  })
+  const edges = (g.edges || []).filter((e) => pos[e.from] && pos[e.to]).map((e) => ({
+    x1: pos[e.from].x + 79, y1: pos[e.from].y, x2: pos[e.to].x - 83, y2: pos[e.to].y,
+    done: completedIds.value.includes(chOf[e.from])
+  }))
+  return { W, H, list, edges }
+})
+
 const progressSummary = computed(() => {
   if (!sortedChapters.value.length) return ''
   if (!learnRecord.value) return `共 ${sortedChapters.value.length} 章 · 总时长约 ${totalMinutes.value} 分钟 · 尚未开始学习`
@@ -295,6 +366,17 @@ async function load() {
     isFavorite.value = !!res.is_favorite
     learnRecord.value = res.learn_record
     completedIds.value = res.completed_chapter_ids || []
+    contentLocked.value = !!res.content_locked
+    // 知识拓扑：登录后由后端按本课内容（章节+讲义要点）生成；失败则保持章节链回退
+    if (auth.isLoggedIn) {
+      try {
+        const topo = await aiApi.topology(id)
+        if (topo?.nodes?.length) {
+          topoGraph.value = topo
+          topoSource.value = topo.source || ''
+        }
+      } catch { /* 拓扑拉取失败不影响详情页其余内容 */ }
+    }
     // 同体系进阶推荐：拉同技术体系课程，挑一门不是本课的放进推荐区
     if (res.course?.tech_system) {
       try {
@@ -407,7 +489,8 @@ onMounted(load)
 .ch-media { padding: 10px 16px 14px 58px; }
 .ch-video { width: 100%; max-width: 640px; max-height: 360px; border-radius: 8px; background: #000; display: block; }
 .ch-video-empty { max-width: 640px; padding: 34px 0; text-align: center; color: #909399; background: #f5f7fa; border: 1px dashed #c0c4cc; border-radius: 8px; font-size: 14px; }
-.ch-doc { margin-top: 10px; }
-.ch-doc a { color: #409eff; text-decoration: none; font-size: 14px; }
-.ch-doc a:hover { text-decoration: underline; }
+.ch-locked { max-width: 640px; padding: 26px 16px; text-align: center; color: #b45309; background: #fffbeb; border: 1px dashed #f59e0b; border-radius: 8px; font-size: 14px; }
+.ch-doc { margin-top: 12px; }
+.ch-doc-title { font-size: 13px; color: #6b7280; margin: 0 0 6px; }
+.ch-doc-frame { width: 100%; max-width: 880px; height: 520px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; display: block; }
 </style>

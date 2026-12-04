@@ -320,3 +320,15 @@ class QAPost(Base):
     created_at = Column(DateTime, default=now)  # 发帖时间
     user = relationship("User")  # 发帖人对象，用于展示昵称
     course = relationship("Course")  # 关联课程对象，用于展示课程名
+
+
+class CourseTopology(Base):
+    """课程知识拓扑缓存：拓扑图由课程内容（章节标题 + 讲义要点）生成，
+    内容哈希不变时直接复用缓存，老师改了章节或讲义才重新生成。"""
+    __tablename__ = "edu_course_topology"
+    id = Column(Integer, primary_key=True)  # 主键
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=False, unique=True)  # 所属课程（一课一份拓扑）
+    content_hash = Column(String(64), nullable=False)  # 生成时所依据内容的 SHA256，判定缓存是否过期
+    graph_json = Column(Text)  # 拓扑图 JSON：{nodes:[{id,label,chapter_id,chapter_sort}], edges:[{from,to}]}
+    source = Column(String(20), default="rule-mock")  # 生成来源：llm 真实大模型 / rule-mock 规则降级
+    updated_at = Column(DateTime, default=now, onupdate=now)  # 最近一次生成时间

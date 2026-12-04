@@ -64,7 +64,8 @@ export const aiApi = {
   interviewAnswer: (data) => http.post('/ai/interview/answer', data, { timeout: AI_TIMEOUT }),
   interviewState: (sessionId) => http.get(`/ai/interview/${sessionId}/state`),
   interviewReport: (sessionId) => http.get(`/ai/interview/${sessionId}/report`),
-  interviewHistory: () => http.get('/ai/interview/history')
+  interviewHistory: () => http.get('/ai/interview/history'),
+  topology: (courseId) => http.get(`/ai/topology/${courseId}`, { timeout: AI_TIMEOUT })
 }
 
 // 通知接口：通知列表、手动扫描生成提醒、单条已读与全部已读

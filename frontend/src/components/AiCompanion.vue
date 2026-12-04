@@ -3,23 +3,32 @@
 <template>
   <div class="companion">
     <button v-if="!open" class="fab" @click="openPanel()">
-      <span class="fab-avatar">艾</span>
+      <img class="fab-avatar" :src="moodSrc" alt="小艾" />
       <span class="fab-label">小艾伴学</span>
     </button>
     <div v-else class="panel">
       <div class="panel-head">
-        <div class="panel-title-wrap">
-          <span class="panel-title">小艾 · AI 伴学</span>
-          <span class="panel-sub">{{ courseTitle }}</span>
+        <div class="panel-head-left">
+          <img class="panel-avatar" :src="moodSrc" alt="小艾" />
+          <div class="panel-title-wrap">
+            <span class="panel-title">小艾 · AI 伴学</span>
+            <span class="panel-sub">{{ courseTitle }}</span>
+          </div>
         </div>
         <button class="panel-close" @click="open = false">×</button>
       </div>
       <div ref="bodyRef" class="panel-body">
         <div v-for="(m, i) in messages" :key="i" :class="['msg', m.role]">
-          <div class="bubble">{{ m.content }}</div>
-          <div v-if="m.source" class="src">{{ m.source === 'llm' ? '大模型回答' : '规则回答' }}</div>
+          <img v-if="m.role === 'ai'" class="msg-avatar" src="/xiaoai-idle.webp" alt="小艾" />
+          <div class="msg-main">
+            <div class="bubble">{{ m.content }}</div>
+            <div v-if="m.source" class="src">{{ m.source === 'llm' ? '大模型回答' : '规则回答' }}</div>
+          </div>
         </div>
-        <div v-if="loading" class="msg ai"><div class="bubble">小艾思考中…</div></div>
+        <div v-if="loading" class="msg ai">
+          <img class="msg-avatar" src="/xiaoai-thinking.webp" alt="小艾" />
+          <div class="msg-main"><div class="bubble">小艾思考中…</div></div>
+        </div>
       </div>
       <div class="chips">
         <button v-for="q in quick" :key="q" class="chip" @click="ask(q)">{{ q }}</button>
@@ -34,7 +43,7 @@
 </template>
 
 <script setup>
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { aiApi } from '../api'
 import { useAuthStore } from '../store/auth'
@@ -45,6 +54,17 @@ const props = defineProps({
   courseTitle: { type: String, default: '' }
 })
 const auth = useAuthStore()
+
+// 小艾的动态状态：idle 待机（眨眼、耳朵轻抖）/ thinking 思考（等回答时）/
+// talking 回复（答完后短暂做讲解动作，随后自动回到待机）；三态均为动图
+const mood = ref('idle')
+const moodSrc = computed(() => `/xiaoai-${mood.value}.webp`)
+let moodTimer = null
+function setMood(m, backAfterMs) {
+  mood.value = m
+  if (moodTimer) { clearTimeout(moodTimer); moodTimer = null }
+  if (backAfterMs) moodTimer = setTimeout(() => { mood.value = 'idle' }, backAfterMs)
+}
 
 // 面板显隐、输入框、消息流、会话 id 与请求状态
 const open = ref(false)
@@ -77,13 +97,16 @@ async function ask(text) {
   messages.value.push({ role: 'me', content: q })
   input.value = ''
   loading.value = true
+  setMood('thinking')
   scrollBottom()
   try {
     const res = await aiApi.qa({ question: q, course_id: props.courseId, session_id: sessionId.value })
     sessionId.value = res.session_id
     messages.value.push({ role: 'ai', content: res.answer, source: res.source })
+    setMood('talking', 7000)
   } catch (e) {
     messages.value.push({ role: 'ai', content: '小艾暂时连不上，请稍后再试。' })
+    setMood('idle')
   } finally {
     loading.value = false
     scrollBottom()
@@ -102,18 +125,23 @@ defineExpose({ askWith })
 .companion { position: fixed; right: 22px; bottom: 22px; z-index: 2100; }
 .fab { display: flex; align-items: center; gap: 8px; border: none; cursor: pointer; border-radius: 999px; padding: 8px 16px 8px 8px; background: linear-gradient(120deg, #3730a3, #0ea5e9); color: #fff; box-shadow: 0 8px 22px rgba(55, 48, 163, .38); font-size: 14px; }
 .fab:hover { filter: brightness(1.08); }
-.fab-avatar { width: 34px; height: 34px; border-radius: 50%; background: #fff; color: #3730a3; font-weight: 700; font-size: 17px; display: flex; align-items: center; justify-content: center; }
+.fab-avatar { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; border: 2px solid rgba(255, 255, 255, .85); background: #fff; flex: none; }
 .fab-label { font-weight: 600; letter-spacing: 1px; }
 .panel { width: 356px; max-width: calc(100vw - 32px); height: 500px; max-height: calc(100vh - 110px); background: #fff; border-radius: 16px; box-shadow: 0 14px 44px rgba(15, 23, 42, .28); display: flex; flex-direction: column; overflow: hidden; }
 .panel-head { background: linear-gradient(120deg, #3730a3, #0ea5e9); color: #fff; padding: 12px 16px; display: flex; align-items: flex-start; justify-content: space-between; }
+.panel-head-left { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.panel-avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; border: 2px solid rgba(255, 255, 255, .8); flex: none; }
 .panel-title-wrap { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .panel-title { font-weight: 700; font-size: 15px; }
 .panel-sub { font-size: 12px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .panel-close { background: transparent; border: none; color: #fff; font-size: 20px; cursor: pointer; line-height: 1; padding: 0 2px; }
 .panel-body { flex: 1; overflow-y: auto; padding: 14px; background: #f7f8fc; display: flex; flex-direction: column; gap: 10px; }
-.msg { display: flex; flex-direction: column; max-width: 86%; }
-.msg.me { align-self: flex-end; align-items: flex-end; }
-.msg.ai { align-self: flex-start; }
+.msg { display: flex; max-width: 92%; }
+.msg.me { flex-direction: column; align-self: flex-end; align-items: flex-end; }
+.msg.ai { flex-direction: row; align-self: flex-start; gap: 8px; }
+.msg-main { display: flex; flex-direction: column; min-width: 0; }
+.msg.me .msg-main { align-items: flex-end; }
+.msg-avatar { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; flex: none; border: 1px solid #e5e7eb; background: #fff; }
 .bubble { padding: 9px 12px; border-radius: 12px; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
 .msg.me .bubble { background: #3730a3; color: #fff; border-bottom-right-radius: 4px; }
 .msg.ai .bubble { background: #fff; color: #1f2937; border: 1px solid #e5e7eb; border-bottom-left-radius: 4px; }
