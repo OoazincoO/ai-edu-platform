@@ -14,6 +14,10 @@
             <el-form-item label="语言">
               <el-select v-model="form.language" style="width:140px">
                 <el-option label="Python" value="Python" />
+                <el-option label="Java" value="Java" />
+                <el-option label="C" value="C" />
+                <el-option label="C++" value="C++" />
+                <el-option label="JavaScript" value="JavaScript" />
               </el-select>
             </el-form-item>
             <el-form-item label="关联课程">
@@ -37,7 +41,7 @@
             <div class="run-head">
               <el-tag :type="runResult.status === 'ok' ? 'success' : runResult.status === 'blocked' ? 'danger' : 'warning'">{{ runStatusText }}</el-tag>
               <span class="meta" style="margin-left:8px">耗时 {{ runResult.duration_ms }} ms</span>
-              <span class="meta" style="margin-left:8px">代码先过静态安全检查（拦截危险导入与调用），通过后在沙箱子进程中运行（超时 3 秒、输出上限、资源受限）</span>
+              <span class="meta" style="margin-left:8px">代码先过安全检查（Python 为 AST 静态扫描，其他语言为危险模式扫描），通过后在沙箱中编译运行，超时、输出与资源均受限</span>
             </div>
             <ul v-if="runResult.status === 'blocked'" class="run-issues">
               <li v-for="(it, i) in runResult.issues" :key="i">第 {{ it.line }} 行：{{ it.message }}</li>
@@ -129,7 +133,9 @@ const runStatusText = computed(() => ({
   blocked: '安全检查未通过，未执行',
   ok: '运行成功',
   error: '运行出错',
-  timeout: '运行超时（已强制停止）'
+  timeout: '运行超时（已强制停止）',
+  compile_error: '编译失败',
+  unavailable: '该语言环境未在服务器安装'
 }[runResult.value?.status] || ''))
 
 // 运行代码：把表单里的代码发给后端，先过安全检查再在沙箱里执行，输出实时回显
@@ -138,7 +144,7 @@ async function runCode() {
   running.value = true
   runResult.value = null
   try {
-    runResult.value = await aiApi.runCode(form.code)
+    runResult.value = await aiApi.runCode(form.code, form.language)
   } catch {
     ElMessage.error('运行请求失败')
   } finally {

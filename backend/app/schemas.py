@@ -10,7 +10,7 @@
 大模型生成、失败时回退规则模拟。
 """
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -313,11 +313,13 @@ class QAIn(BaseModel):
 
 
 class RunCodeIn(BaseModel):
-    """代码运行请求（作业批改内嵌环境）：code 为待运行的 Python 代码。
+    """代码运行请求（作业批改内嵌环境）：code 为待运行代码，language 为语言。
 
     长度上限与 code_runner 的静态检查上限保持一致；执行前必过安全检查。
+    language 走枚举校验，不支持的语言直接 422，不会落到运行器。
     """
     code: str = Field(max_length=6000)
+    language: Literal["Python", "Java", "C", "C++", "JavaScript"] = "Python"
 
 
 class LearningPathIn(BaseModel):

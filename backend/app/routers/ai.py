@@ -49,11 +49,12 @@ def run_student_code(body: RunCodeIn, user: User = Depends(get_current_user)):
     """作业批改内嵌运行环境：学生代码先过静态安全检查，通过后才在
     沙箱子进程中运行并回传输出（检查逻辑与资源上限见 app/code_runner.py）。
 
-    返回：{status: blocked|ok|error|timeout, issues, stdout, stderr, duration_ms}
+    返回：{status: blocked|ok|error|timeout|compile_error|unavailable,
+           issues, stdout, stderr, duration_ms}
     """
     if not body.code.strip():
         raise HTTPException(status_code=400, detail="代码为空")
-    return code_runner.run_code(body.code)
+    return code_runner.run_code(body.code, body.language)
 
 
 @router.get("/mode")

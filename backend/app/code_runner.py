@@ -1,34 +1,42 @@
 # -*- coding: utf-8 -*-
 """学生代码安全检查与沙箱运行（作业批改模块的内嵌运行环境）。
 
+支持语言：Python / Java / C / C++ / JavaScript（Node）。
+
 安全顺序是硬性的：先静态安全检查、通过后才许运行，检查不通过绝不执行。
 
 两道防线：
-1. 静态安全检查（AST 扫描，运行前）：拦截危险模块导入（文件/系统/网络/
-   进程/序列化等类别）、危险内建调用（open/eval/exec/input 等）与
-   dunder 属性访问（__class__/__globals__ 一类沙箱逃逸手法）；
-   同时限制代码长度与语法树规模，防解析层面的资源耗尽。
-2. 沙箱运行（检查通过后）：独立子进程在空临时目录中运行，解释器隔离
-   模式（-I），环境变量只保留最小集合；POSIX 下用 rlimit 限制 CPU 时间、
-   内存、单文件大小与打开文件数；墙钟超时强杀，输出超限截断。
+1. 静态安全检查（运行前）：Python 用 AST 扫描（危险导入/危险调用/dunder
+   逃逸）；其余语言用危险模式扫描（系统命令、进程派生、网络、文件等
+   关键字面量匹配，属启发式拦截）。同时限制代码长度，Python 另限
+   语法树规模，防解析层面的资源耗尽。
+2. 沙箱运行（检查通过后）：独立子进程在空临时目录中编译/运行，
+   环境变量只保留最小集合；POSIX 下用 rlimit 限制 CPU 时间、内存、
+   单文件大小与打开文件数；墙钟超时强杀，输出超限截断。服务器未安装
+   某语言工具链时如实返回 unavailable，不假装能跑。
 
 定位说明：这是课程项目级的沙箱（静态检查 + 子进程 + 资源上限），
 不是容器级隔离；答辩口径如实说明，生产环境应再上容器/微虚拟机隔离。
 """
 import ast
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 
-MAX_CODE_LEN = 6000          # 代码最长字符数
-MAX_AST_NODES = 3000         # 语法树节点上限，防超大代码耗解析资源
+MAX_CODE_LEN = 6000          # 代码最长字符数（与 RunCodeIn 的 Field 上限一致）
+MAX_AST_NODES = 3000         # Python 语法树节点上限，防超大代码耗解析资源
 MAX_OUTPUT_CHARS = 8000      # stdout/stderr 各自的回传上限，超出截断
-DEFAULT_TIMEOUT = 3          # 默认墙钟超时（秒）
-MAX_TIMEOUT = 5              # 超时上限（秒）
+COMPILE_TIMEOUT = 10         # 编译墙钟超时（秒）
 
-# 危险模块（按根模块名匹配）：文件与系统、进程与网络、序列化与动态加载等
+SUPPORTED_LANGUAGES = ("Python", "Java", "C", "C++", "JavaScript")
+# 各语言运行墙钟超时（秒）：Java 含 JVM 启动与源码模式编译，放宽到 6
+RUN_TIMEOUTS = {"Python": 3, "JavaScript": 3, "C": 3, "C++": 3, "Java": 6}
+
+# Python 危险模块（按根模块名匹配）：文件与系统、进程与网络、序列化与动态加载等
 BLOCKED_MODULES = {
     "os", "sys", "subprocess", "multiprocessing", "threading", "signal",
     "socket", "urllib", "http", "requests", "ftplib", "smtplib", "telnetlib",
@@ -36,18 +44,49 @@ BLOCKED_MODULES = {
     "tarfile", "io", "importlib", "pkgutil", "runpy", "code", "codeop",
     "ctypes", "pickle", "marshal", "shelve", "dbm", "resource", "pty",
 }
-# 危险内建调用：文件读写、动态执行、交互输入与反射逃逸
+# Python 危险内建调用：文件读写、动态执行、交互输入与反射逃逸
 BLOCKED_CALLS = {
     "open", "eval", "exec", "compile", "input", "__import__",
     "globals", "locals", "vars", "getattr", "setattr", "delattr",
     "breakpoint", "exit", "quit", "help",
 }
 
+# 其余语言的危险模式（正则, 说明）：系统命令/进程、网络、文件与动态加载
+_C_PATTERNS = [
+    (r"\bsystem\s*\(", "禁止调用 system() 执行系统命令"),
+    (r"\bpopen\s*\(", "禁止调用 popen() 执行系统命令"),
+    (r"\bfork\s*\(", "禁止 fork 派生进程"),
+    (r"\bexec[lvpe]*\s*\(", "禁止 exec 系列调用"),
+    (r"\bsocket\s*\(", "禁止网络编程（socket）"),
+    (r"\bremove\s*\(|\bchmod\s*\(", "禁止删除文件/改权限等操作"),
+    (r"__asm", "禁止内联汇编"),
+]
+DENY_PATTERNS = {
+    "C": _C_PATTERNS,
+    "C++": _C_PATTERNS + [
+        (r"std::filesystem|#include\s*<filesystem>", "禁止文件系统库（filesystem）"),
+    ],
+    "Java": [
+        (r"Runtime\s*\.\s*getRuntime|ProcessBuilder", "禁止用 Runtime/ProcessBuilder 执行系统命令"),
+        (r"java\.net|\bSocket\s*\(", "禁止网络编程（java.net/Socket）"),
+        (r"java\.io\.File|new\s+File\s*\(|Files\s*\.", "禁止文件读写（File/Files）"),
+        (r"Class\s*\.\s*forName|loadLibrary", "禁止反射加载与本地库加载"),
+    ],
+    "JavaScript": [
+        (r"require\s*\(\s*['\"](fs|child_process|net|http|https|os|path|cluster|worker_threads|vm|dgram|dns)['\"]",
+         "禁止引入文件/进程/网络等危险模块"),
+        (r"from\s+['\"](fs|child_process|net|http|https|os|path|cluster|worker_threads|vm)['\"]",
+         "禁止引入文件/进程/网络等危险模块"),
+        (r"\beval\s*\(", "禁止 eval 动态执行"),
+        (r"new\s+Function\s*\(", "禁止 Function 构造器动态执行"),
+    ],
+}
+DENY_PATTERNS = {lang: [(re.compile(rx), msg) for rx, msg in pats]
+                 for lang, pats in DENY_PATTERNS.items()}
 
-def check_code(code: str) -> list:
-    """静态安全检查：返回问题列表 [{line, message}]，空列表表示通过。"""
-    if len(code) > MAX_CODE_LEN:
-        return [{"line": 0, "message": f"代码过长（{len(code)} 字符，上限 {MAX_CODE_LEN}），请精简后再运行"}]
+
+def _check_python(code: str) -> list:
+    """Python 静态安全检查（AST）：返回问题列表，空列表表示通过。"""
     try:
         tree = ast.parse(code)
     except SyntaxError as e:
@@ -84,17 +123,37 @@ def check_code(code: str) -> list:
     return issues
 
 
-def _limit_resources():
-    """子进程资源上限（POSIX）：CPU 时间、内存、单文件大小、打开文件数。"""
-    import resource
-    for name, value in (("RLIMIT_CPU", (MAX_TIMEOUT + 1, MAX_TIMEOUT + 2)),
-                        ("RLIMIT_AS", (512 * 1024 * 1024, 512 * 1024 * 1024)),
-                        ("RLIMIT_FSIZE", (1024 * 1024, 1024 * 1024)),
-                        ("RLIMIT_NOFILE", (64, 64))):
-        try:
-            resource.setrlimit(getattr(resource, name), value)
-        except Exception:
-            pass  # 某项上限在当前平台设置不了时跳过，其余防线仍然生效
+def check_code(code: str, language: str = "Python") -> list:
+    """静态安全检查：返回问题列表 [{line, message}]，空列表表示通过。"""
+    if language not in SUPPORTED_LANGUAGES:
+        return [{"line": 0, "message": f"暂不支持 {language}，可选：{' / '.join(SUPPORTED_LANGUAGES)}"}]
+    if len(code) > MAX_CODE_LEN:
+        return [{"line": 0, "message": f"代码过长（{len(code)} 字符，上限 {MAX_CODE_LEN}），请精简后再运行"}]
+    if language == "Python":
+        return _check_python(code)
+    issues = []
+    for lineno, line in enumerate(code.splitlines(), 1):
+        for rx, msg in DENY_PATTERNS[language]:
+            if rx.search(line):
+                issues.append({"line": lineno, "message": msg})
+    return issues
+
+
+def _make_preexec(cpu_seconds: int, mem_mb):
+    """生成子进程资源上限设置函数（POSIX）：CPU 时间、内存、文件大小、句柄数。"""
+    def _limit():
+        import resource
+        limits = [("RLIMIT_CPU", (cpu_seconds, cpu_seconds + 1)),
+                  ("RLIMIT_FSIZE", (1024 * 1024, 1024 * 1024)),
+                  ("RLIMIT_NOFILE", (64, 64))]
+        if mem_mb:
+            limits.append(("RLIMIT_AS", (mem_mb * 1024 * 1024, mem_mb * 1024 * 1024)))
+        for name, value in limits:
+            try:
+                resource.setrlimit(getattr(resource, name), value)
+            except Exception:
+                pass  # 某项上限在当前平台设置不了时跳过，其余防线仍然生效
+    return _limit
 
 
 def _truncate(text: str) -> str:
@@ -109,33 +168,86 @@ def _as_text(data) -> str:
     return data if isinstance(data, str) else data.decode("utf-8", "replace")
 
 
-def run_code(code: str, timeout: int = DEFAULT_TIMEOUT) -> dict:
-    """先安全检查、通过后在沙箱子进程中运行，返回结构化结果。
+def _exec(cmd, cwd, timeout, mem_mb=512):
+    """在沙箱约束下执行一条命令，返回 (returncode, stdout, stderr)。超时抛 TimeoutExpired。"""
+    return subprocess.run(
+        cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout,
+        env={"PATH": os.environ.get("PATH", ""), "LANG": "C.UTF-8",
+             "PYTHONIOENCODING": "utf-8"},
+        preexec_fn=_make_preexec(timeout + 5, mem_mb) if os.name == "posix" else None)
 
-    返回：{status: blocked|ok|error|timeout, issues, stdout, stderr, duration_ms}
+
+def _write(td, name, code):
+    path = os.path.join(td, name)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(code)
+    return path
+
+
+def _execute(language: str, code: str, td: str, timeout: int):
+    """编译（按需）并运行，返回 (status, stdout, stderr)。
+
+    status ∈ ok | error | timeout | compile_error | unavailable
+    """
+    if language == "Python":
+        script = _write(td, "main.py", code)
+        proc = _exec([sys.executable, "-I", script], td, timeout)
+        return ("ok" if proc.returncode == 0 else "error"), proc.stdout, proc.stderr
+    if language == "JavaScript":
+        if not shutil.which("node"):
+            return "unavailable", "", "服务器尚未安装 Node.js，该语言环境不可用"
+        script = _write(td, "main.js", code)
+        # V8 会预留很大的虚拟地址空间，RLIMIT_AS 会误杀；不设该项，
+        # 靠 --max-old-space-size 限制堆内存、墙钟超时兜底（与 Java 同理）
+        proc = _exec(["node", "--max-old-space-size=256", script], td, timeout, mem_mb=None)
+        return ("ok" if proc.returncode == 0 else "error"), proc.stdout, proc.stderr
+    if language in ("C", "C++"):
+        tool = "gcc" if language == "C" else "g++"
+        if not shutil.which(tool):
+            return "unavailable", "", f"服务器尚未安装 {tool}，该语言环境不可用"
+        src = _write(td, "main.c" if language == "C" else "main.cpp", code)
+        app = os.path.join(td, "app")
+        cmd = ([tool, "-O2", "-std=c11", "-o", app, src, "-lm"] if language == "C"
+               else [tool, "-O2", "-std=c++17", "-o", app, src])
+        try:
+            comp = _exec(cmd, td, COMPILE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return "timeout", "", "编译超时，已强制停止"
+        if comp.returncode != 0:
+            return "compile_error", comp.stdout, comp.stderr
+        proc = _exec([app], td, timeout)
+        return ("ok" if proc.returncode == 0 else "error"), proc.stdout, proc.stderr
+    if language == "Java":
+        if not shutil.which("java"):
+            return "unavailable", "", "服务器尚未安装 JDK（java 命令），该语言环境不可用"
+        _write(td, "Main.java", code)
+        # 源码文件模式（JEP 330）：免 javac 两步，堆上限 256MB；JVM 虚拟内存
+        # 预留较大，故不设 RLIMIT_AS，靠 -Xmx 与墙钟超时兜底
+        proc = _exec(["java", "-Xmx256m", "Main.java"], td, timeout, mem_mb=None)
+        err = proc.stderr or ""
+        if proc.returncode != 0 and ("error:" in err or "Error:" in err) and "Exception" not in err:
+            return "compile_error", proc.stdout, err
+        return ("ok" if proc.returncode == 0 else "error"), proc.stdout, err
+    return "unavailable", "", f"暂不支持 {language}"
+
+
+def run_code(code: str, language: str = "Python", timeout: int = None) -> dict:
+    """先安全检查、通过后在沙箱子进程中编译/运行，返回结构化结果。
+
+    返回：{status: blocked|ok|error|timeout|compile_error|unavailable,
+           issues, stdout, stderr, duration_ms}
     """
     started = time.time()
-    issues = check_code(code)
+    issues = check_code(code, language)
     if issues:
         return {"status": "blocked", "issues": issues, "stdout": "",
                 "stderr": "", "duration_ms": 0}
-    timeout = max(1, min(int(timeout or DEFAULT_TIMEOUT), MAX_TIMEOUT))
+    timeout = max(1, min(int(timeout or RUN_TIMEOUTS.get(language, 3)), 8))
     with tempfile.TemporaryDirectory(prefix="edu-run-") as td:
-        script = os.path.join(td, "main.py")
-        with open(script, "w", encoding="utf-8") as f:
-            f.write(code)
         try:
-            proc = subprocess.run(
-                [sys.executable, "-I", script], cwd=td,
-                capture_output=True, text=True, timeout=timeout,
-                env={"PATH": os.environ.get("PATH", ""), "LANG": "C.UTF-8",
-                     "PYTHONIOENCODING": "utf-8"},
-                preexec_fn=_limit_resources if os.name == "posix" else None)
-            status = "ok" if proc.returncode == 0 else "error"
-            out, err = proc.stdout, proc.stderr
+            status, out, err = _execute(language, code, td, timeout)
         except subprocess.TimeoutExpired as e:
-            status = "timeout"
-            out, err = _as_text(e.stdout), _as_text(e.stderr)
+            status, out, err = "timeout", _as_text(e.stdout), _as_text(e.stderr)
     return {"status": status, "issues": [],
             "stdout": _truncate(out), "stderr": _truncate(err),
             "duration_ms": int((time.time() - started) * 1000)}

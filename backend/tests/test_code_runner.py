@@ -59,6 +59,63 @@ def test_run_timeout_kills_infinite_loop():
     assert r["status"] == "timeout"
 
 
+# ---------- 多语言：危险模式扫描 ----------
+
+def test_check_c_blocks_system_call():
+    assert code_runner.check_code('#include <stdio.h>\nint main(){ system("ls"); }', "C")
+
+
+def test_check_cpp_blocks_filesystem():
+    assert code_runner.check_code('#include <filesystem>\nint main(){ return 0; }', "C++")
+
+
+def test_check_java_blocks_process_builder():
+    assert code_runner.check_code("public class Main { ProcessBuilder pb; }", "Java")
+
+
+def test_check_js_blocks_fs_require():
+    assert code_runner.check_code("const fs = require('fs')", "JavaScript")
+    assert code_runner.check_code("eval('1+1')", "JavaScript")
+
+
+def test_check_unknown_language_rejected():
+    assert code_runner.check_code("print(1)", "Ruby")
+
+
+# ---------- 多语言：编译/运行（缺工具链时跳过） ----------
+
+import shutil
+
+import pytest
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="无 Node 环境")
+def test_run_javascript_ok():
+    r = code_runner.run_code("console.log('hi js')", "JavaScript")
+    assert r["status"] == "ok" and "hi js" in r["stdout"]
+
+
+@pytest.mark.skipif(not shutil.which("gcc"), reason="无 gcc 环境")
+def test_run_c_ok():
+    code = '#include <stdio.h>\nint main(){ printf("hi c\\n"); return 0; }'
+    r = code_runner.run_code(code, "C")
+    assert r["status"] == "ok" and "hi c" in r["stdout"]
+
+
+@pytest.mark.skipif(not shutil.which("g++"), reason="无 g++ 环境")
+def test_run_cpp_ok_and_compile_error():
+    ok = code_runner.run_code('#include <iostream>\nint main(){ std::cout << "hi cpp"; }', "C++")
+    assert ok["status"] == "ok" and "hi cpp" in ok["stdout"]
+    bad = code_runner.run_code("int main(){ this is not cpp }", "C++")
+    assert bad["status"] == "compile_error" and bad["stderr"]
+
+
+@pytest.mark.skipif(shutil.which("java"), reason="已装 JDK 时不测未安装分支")
+def test_run_java_unavailable_without_jdk():
+    r = code_runner.run_code("public class Main {}", "Java")
+    assert r["status"] == "unavailable"
+
+
 # ---------- 接口层 ----------
 
 def test_run_code_requires_login(client):
@@ -71,3 +128,9 @@ def test_run_code_endpoint_ok(client, student_token):
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "ok"
     assert "from api" in r.json()["stdout"]
+
+
+def test_run_code_endpoint_rejects_unknown_language(client, student_token):
+    r = client.post("/api/ai/run-code", headers=auth(student_token),
+                    json={"code": "puts 1", "language": "Ruby"})
+    assert r.status_code == 422
