@@ -41,6 +41,32 @@
         </el-row>
       </el-card>
 
+      <el-card v-if="chapters.length" class="block">
+        <h3>学习进度</h3>
+        <div class="progress-flex">
+          <div class="topo">
+            <svg :viewBox="`0 0 ${topoWidth} 128`" class="topo-svg" role="img" aria-label="学习进度拓扑图">
+              <line v-for="(e, i) in topoEdges" :key="'e' + i" :x1="e.x1" y1="44" :x2="e.x2" y2="44" :stroke="e.done ? '#22c55e' : '#d1d5db'" stroke-width="4" stroke-linecap="round" />
+              <g v-for="n in topoNodes" :key="n.id">
+                <circle :cx="n.x" cy="44" r="24" :fill="n.color" stroke="#fff" stroke-width="3" />
+                <text :x="n.x" y="50" text-anchor="middle" fill="#fff" font-size="15" font-weight="700">{{ n.mark }}</text>
+                <text :x="n.x" y="94" text-anchor="middle" font-size="12.5" fill="#374151">{{ n.line1 }}</text>
+                <text :x="n.x" y="112" text-anchor="middle" font-size="12" fill="#6b7280">{{ n.line2 }}</text>
+              </g>
+            </svg>
+            <p class="meta">{{ progressSummary }}</p>
+          </div>
+          <div class="reco">
+            <h4>学习进度推荐</h4>
+            <ul>
+              <li v-for="(r, i) in recoList" :key="i">{{ r }}</li>
+            </ul>
+            <p v-if="relatedCourse" class="reco-link">同体系进阶推荐：<router-link :to="`/courses/${relatedCourse.id}`">《{{ relatedCourse.title }}》</router-link></p>
+            <el-button size="small" type="primary" plain @click="askCompanion">让小艾按我的进度给建议</el-button>
+          </div>
+        </div>
+      </el-card>
+
       <el-card class="block">
         <h3>课程目录</h3>
         <p class="meta" style="margin:4px 0 8px">点章节行左侧的展开箭头，可观看本章视频或打开本章文档。</p>
@@ -72,6 +98,8 @@
         </el-table>
         <p v-if="learnRecord" class="meta" style="margin-top:8px">进度按已学完的章节数自动计算（当前 {{ Math.round(learnRecord.progress) }}%），学完一章点一次「学完本章」即可。</p>
       </el-card>
+
+      <AiCompanion ref="companionRef" :course-id="id" :course-title="course.title || ''" />
 
       <el-card class="block">
         <h3>学员评论</h3>
@@ -126,6 +154,7 @@ import { ArrowLeft } from '@element-plus/icons-vue'
 import { courseApi } from '../api'
 import { useAuthStore } from '../store/auth'
 import { coverFor } from '../utils/covers'
+import AiCompanion from '../components/AiCompanion.vue'
 
 // 当前路由、路由跳转与登录状态仓库
 const route = useRoute()
@@ -151,6 +180,101 @@ const commentForm = reactive({ rating: 5, content: '' })
 // 当前用户在本课已有的评论（一人一评，有则再次提交为更新）
 const myComment = computed(() => comments.value.find((cm) => auth.user && cm.user_id === auth.user.id) || null)
 
+// AI 伴学悬浮窗组件引用与同体系进阶推荐课程
+const companionRef = ref(null)
+const relatedCourse = ref(null)
+
+// ---- 学习进度拓扑图与进度推荐 ----
+// 章节按 sort 排序后的目录（拓扑图与推荐共用同一份顺序）
+const sortedChapters = computed(() => [...chapters.value].sort((a, b) => a.sort - b.sort))
+// 已完成章数、全课总时长与剩余时长（分钟）
+const doneCount = computed(() => sortedChapters.value.filter((c) => completedIds.value.includes(c.id)).length)
+const totalMinutes = computed(() => sortedChapters.value.reduce((s, c) => s + (c.duration_minutes || 0), 0))
+const remainMinutes = computed(() => sortedChapters.value.filter((c) => !completedIds.value.includes(c.id)).reduce((s, c) => s + (c.duration_minutes || 0), 0))
+// 下一章 = 第一个未完成的章节（推荐的学习承接点）
+const nextChapter = computed(() => sortedChapters.value.find((c) => !completedIds.value.includes(c.id)) || null)
+
+// 章节在拓扑图中的状态：done 已完成 / current 学到这里 / next 推荐下一章 / todo 未开始
+function chapterState(ch) {
+  if (completedIds.value.includes(ch.id)) return 'done'
+  if (learnRecord.value && learnRecord.value.last_chapter_id === ch.id) return 'current'
+  if (nextChapter.value && ch.id === nextChapter.value.id) return 'next'
+  return 'todo'
+}
+const STATE_STYLE = {
+  done: { color: '#22c55e', mark: '✓' },
+  current: { color: '#f59e0b', mark: '▶' },
+  next: { color: '#3b82f6', mark: '»' },
+  todo: { color: '#c0c4cc', mark: '' }
+}
+// 把章节标题拆成「第X章」与余下部分两行，余下过长时截断
+function splitChapterTitle(title) {
+  const idx = (title || '').indexOf(' ')
+  const head = idx > 0 ? title.slice(0, idx) : (title || '')
+  let rest = idx > 0 ? title.slice(idx + 1) : ''
+  if (rest.length > 11) rest = rest.slice(0, 11) + '…'
+  return [head, rest]
+}
+// 拓扑图画布宽度随章节数扩展，节点等距横排成链
+const topoWidth = computed(() => Math.max(560, sortedChapters.value.length * 190))
+const topoNodes = computed(() => sortedChapters.value.map((ch, i) => {
+  const st = STATE_STYLE[chapterState(ch)]
+  const [line1, line2] = splitChapterTitle(ch.title)
+  return {
+    id: ch.id,
+    x: (i + 0.5) * (topoWidth.value / Math.max(1, sortedChapters.value.length)),
+    color: st.color, mark: st.mark || String(ch.sort), line1, line2
+  }
+}))
+// 相邻节点之间的连线：前一章已完成则连线变绿，表示进度已推进到此
+const topoEdges = computed(() => topoNodes.value.slice(1).map((n, i) => ({
+  x1: topoNodes.value[i].x + 26, x2: n.x - 26,
+  done: completedIds.value.includes(sortedChapters.value[i].id)
+})))
+const progressSummary = computed(() => {
+  if (!sortedChapters.value.length) return ''
+  if (!learnRecord.value) return `共 ${sortedChapters.value.length} 章 · 总时长约 ${totalMinutes.value} 分钟 · 尚未开始学习`
+  return `已完成 ${doneCount.value}/${sortedChapters.value.length} 章 · 进度 ${Math.round(learnRecord.value.progress || 0)}% · 剩余约 ${remainMinutes.value} 分钟`
+})
+
+// 学习进度推荐：按当前进度与课程内容（章节构成/时长/同体系课程）生成
+const recoList = computed(() => {
+  const chs = sortedChapters.value
+  if (!chs.length) return []
+  if (!learnRecord.value) {
+    return [
+      `还没开始学习：先点上方「开始学习」，从「${chs[0].title}」进入，约 ${chs[0].duration_minutes} 分钟，先把本课的概念地图建立起来。`,
+      `全课共 ${chs.length} 章、约 ${totalMinutes.value} 分钟，内容按「概述 → 核心知识 → 综合练习」递进，建议按目录顺序学，不要跳章。`
+    ]
+  }
+  const next = nextChapter.value
+  if (next) {
+    const list = [`下一章推荐：「${next.title}」（约 ${next.duration_minutes} 分钟），它是你当前进度的自然承接点。`]
+    if (next.title.includes('综合练习')) {
+      list.push('下一章是综合练习：先打开课程讲义回看上一章的「本章小结」自查一遍，再动手做练习，效果更好。')
+    } else if (next.title.includes('核心知识')) {
+      list.push('下一章是核心知识章，信息密度最高：建议分两轮学，第一轮通读理脉络，第二轮跟着讲义示例动手练。')
+    }
+    if (remainMinutes.value > 0) {
+      list.push(`本课还剩约 ${remainMinutes.value} 分钟内容，按每天 30 分钟，约 ${Math.ceil(remainMinutes.value / 30)} 天可以学完。`)
+    }
+    return list
+  }
+  return [
+    '本课已全部学完：建议打开课程讲义从头快速复盘一遍，再去「学习报告」看看自己的学习画像。',
+    '想检验掌握程度，可以到「数字人 AI 面试」做一轮本方向的模拟自测。'
+  ]
+})
+
+// 点「让小艾给建议」：打开伴学悬浮窗并替学生按当前进度问一句
+function askCompanion() {
+  const p = learnRecord.value ? Math.round(learnRecord.value.progress || 0) : 0
+  const next = nextChapter.value
+  companionRef.value?.askWith(next
+    ? `我正在学《${course.value?.title}》，进度 ${p}%，下一章是「${next.title}」，给我一个具体的学习建议`
+    : `我已经学完《${course.value?.title}》，帮我规划一下复习和下一步学习`)
+}
+
 // 模拟支付弹窗显隐、支付提交状态与待支付订单
 const payVisible = ref(false)
 const paying = ref(false)
@@ -171,6 +295,13 @@ async function load() {
     isFavorite.value = !!res.is_favorite
     learnRecord.value = res.learn_record
     completedIds.value = res.completed_chapter_ids || []
+    // 同体系进阶推荐：拉同技术体系课程，挑一门不是本课的放进推荐区
+    if (res.course?.tech_system) {
+      try {
+        const list = await courseApi.list({ tech_system: res.course.tech_system, size: 8 })
+        relatedCourse.value = (list.items || []).find((c) => c.id !== id) || null
+      } catch { relatedCourse.value = null }
+    }
   } finally { loading.value = false }
   // 续学定位（审计#7）：把上次学到的章节滚动到可见位置
   await nextTick()
@@ -263,6 +394,16 @@ onMounted(load)
 .c-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .price { color: #f56c6c; font-size: 18px; }
 :deep(.last-chapter-row) { background: #fdf6ec; }
+.progress-flex { display: flex; gap: 28px; flex-wrap: wrap; }
+.topo { flex: 1 1 500px; min-width: 290px; }
+.topo-svg { width: 100%; height: auto; display: block; }
+.reco { flex: 1 1 250px; min-width: 240px; }
+.reco h4 { margin: 2px 0 8px; font-size: 15px; color: #1e3a8a; }
+.reco ul { margin: 0; padding-left: 18px; }
+.reco li { line-height: 1.85; font-size: 13.5px; color: #374151; }
+.reco-link { font-size: 13.5px; margin: 10px 0; }
+.reco-link a { color: #409eff; text-decoration: none; }
+.reco-link a:hover { text-decoration: underline; }
 .ch-media { padding: 10px 16px 14px 58px; }
 .ch-video { width: 100%; max-width: 640px; max-height: 360px; border-radius: 8px; background: #000; display: block; }
 .ch-video-empty { max-width: 640px; padding: 34px 0; text-align: center; color: #909399; background: #f5f7fa; border: 1px dashed #c0c4cc; border-radius: 8px; font-size: 14px; }

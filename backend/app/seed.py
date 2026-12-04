@@ -77,16 +77,14 @@ def seed(db: Session):
         db.add(c)
         # 每建一门课立即 flush 拿到课程 id，才能紧接着给它挂章节
         db.flush()
-        # 每门课统一生成三章演示章节，时长按章递增，仅作目录展示用
+        # 每门课统一生成三章演示章节，时长按章递增；每章预置演示视频与讲义地址
+        # （文件随前端发布在 public/videos、public/docs，编号规则与 fill_media.py 一致）
         for i, ch_title in enumerate(
                 [f"第一章 {title}概述", f"第二章 {title}核心知识", f"第三章 {title}综合练习"], 1):
-            # 第一门课的第一章预置一个公开示例视频，让章节视频位开箱即可演示；
-            # 其余章节 video_url 留空，详情页显示视频占位，讲师可在后台补填
-            demo_video = ("https://www.w3schools.com/html/mov_bbb.mp4"
-                          if cidx == 0 and i == 1 else None)
             db.add(CourseChapter(course_id=c.id, title=ch_title, sort=i,
                                  duration_minutes=30 + i * 15,
-                                 video_url=demo_video))
+                                 video_url=f"/videos/c{cidx + 1}-ch{i}.mp4",
+                                 doc_url=f"/docs/course-{cidx + 1}.html#ch{i}"))
         courses.append(c)
 
     job_specs = [
