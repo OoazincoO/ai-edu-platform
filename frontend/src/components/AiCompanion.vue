@@ -22,7 +22,7 @@
           <img v-if="m.role === 'ai'" class="msg-avatar" src="/xiaoai-idle.webp" alt="小艾" />
           <div class="msg-main">
             <div class="bubble">{{ m.content }}</div>
-            <div v-if="m.source" class="src">{{ m.source === 'llm' ? '大模型回答' : '规则回答' }}</div>
+            <div v-if="m.source" class="src">{{ m.source === 'llm' ? '大模型回答' : m.source === 'locked' ? '付费课程提示' : '规则回答' }}</div>
           </div>
         </div>
         <div v-if="loading" class="msg ai">

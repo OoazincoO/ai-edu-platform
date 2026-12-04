@@ -44,6 +44,18 @@ def _llm(prompt: str, schema: Optional[dict] = None) -> Optional[dict]:
     return result if isinstance(result, dict) else None
 
 
+def _course_locked_for(course, user, db) -> bool:
+    """付费未购锁定判定（详情/拓扑/答疑共用同一口径）：免费课不锁；
+    管理员与本课讲师不锁；其余用户以有无学习记录（付费成功才生成）为准。"""
+    if course.is_free or user.role == "admin":
+        return False
+    if course.teacher and course.teacher.user_id == user.id:
+        return False
+    return db.query(LearnRecord).filter(
+        LearnRecord.user_id == user.id,
+        LearnRecord.course_id == course.id).first() is None
+
+
 # ================= 0. 课程知识拓扑（按课程内容生成） =================
 # 拓扑图不是写死的章节直线：节点与前置边由课程的真实内容生成——
 # 章节标题 + 每章讲义（老师上传/挂载的文档）里的「学习要点」。
@@ -66,9 +78,9 @@ def _chapter_doc_points(chapter) -> list:
     except OSError:
         return []
     sec = re.search(rf'<section id="ch{chapter.sort}">(.*?)</section>', html, re.S)
-    if not sec:
-        return []
-    items = re.findall(r"<li>(.*?)</li>", sec.group(1), re.S)
+    # 整课一份讲义时按小节取要点；一章一份讲义（现行规则）时整页都是本章，直接全取
+    scope = sec.group(1) if sec else html
+    items = re.findall(r"<li>(.*?)</li>", scope, re.S)
     return [re.sub(r"<[^>]+>", "", it).strip() for it in items if it.strip()]
 
 
@@ -196,13 +208,7 @@ def course_topology(course_id: int, user: User = Depends(get_current_user),
         return {"nodes": [], "edges": [], "source": "rule-mock", "cached": False}
     # 付费未购锁定（与课程详情同一口径）：讲义要点属于付费内容，未购时
     # 拓扑只按公开的章节标题生成，不读取讲义；管理员与本课讲师不受限。
-    locked = False
-    if not course.is_free and user.role != "admin":
-        is_owner = bool(course.teacher and course.teacher.user_id == user.id)
-        has_record = db.query(LearnRecord).filter(
-            LearnRecord.user_id == user.id,
-            LearnRecord.course_id == course_id).first() is not None
-        locked = not is_owner and not has_record
+    locked = _course_locked_for(course, user, db)
     points_by_chapter = {ch.id: ([] if locked else _chapter_doc_points(ch))
                          for ch in chapters}
     fingerprint = (course.title or "") + "|" + (course.intro or "") + "|" + "|".join(
@@ -302,6 +308,21 @@ def qa(body: QAIn, user: User = Depends(get_current_user), db: Session = Depends
             raise HTTPException(status_code=404, detail="课程不存在")
     # 会话 id：前端续聊时回传原 id；新会话由后端生成，保证多轮上下文能串起来
     session_id = body.session_id or uuid.uuid4().hex
+    # 付费未购锁定：关联了付费课程且用户未购买时，小艾不回答本课内容问题，
+    # 直接返回购买提示（source="locked"），不调用大模型也不走规则答疑，
+    # 防止课程内容经问答泄露；问答双方照常落库，会话历史保持完整
+    if course and _course_locked_for(course, user, db):
+        answer = (f"《{course.title}》是付费课程，你还没有购买它，"
+                  "小艾暂时不能陪你学这门课的内容。付费成功后，本课的视频、"
+                  "文档和答疑会一起解锁；在那之前，可以先看看课程目录和简介，"
+                  "或者去免费课程那边问小艾。")
+        db.add(AIChatLog(user_id=user.id, course_id=body.course_id,
+                         session_id=session_id, role="user", content=body.question))
+        db.add(AIChatLog(user_id=user.id, course_id=body.course_id,
+                         session_id=session_id, role="assistant", content=answer))
+        db.commit()
+        return {"session_id": session_id, "course_id": body.course_id,
+                "answer": answer, "source": "locked"}
     history = (db.query(AIChatLog)
                .filter(AIChatLog.user_id == user.id, AIChatLog.session_id == session_id)
                .order_by(AIChatLog.id).all())

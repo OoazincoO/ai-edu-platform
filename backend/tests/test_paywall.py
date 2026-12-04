@@ -68,6 +68,30 @@ def test_admin_not_locked_on_paid_course(client, admin_token):
     assert detail["chapters"][0]["video_url"] == "https://example.com/v1.mp4"
 
 
+def test_companion_refuses_content_before_payment(client, admin_token, new_student):
+    cid = _create_paid_course(client, admin_token)
+    token, _uid, _name = new_student
+    r = client.post("/api/ai/qa", headers=auth(token), json={
+        "question": "帮我总结本课重点，梯度下降是什么？", "course_id": cid})
+    assert r.status_code == 200, r.text
+    data = r.json()
+    # 未购时小艾直接返回付费提示，不走大模型/规则答疑，内容零泄露
+    assert data["source"] == "locked"
+    assert "付费课程" in data["answer"] and "购买" in data["answer"]
+    assert "梯度下降的核心" not in data["answer"]
+
+
+def test_companion_answers_after_payment(client, admin_token, new_student):
+    cid = _create_paid_course(client, admin_token)
+    token, _uid, _name = new_student
+    start = client.post(f"/api/courses/{cid}/start", headers=auth(token)).json()
+    client.post(f"/api/courses/orders/{start['order']['id']}/pay", headers=auth(token))
+    r = client.post("/api/ai/qa", headers=auth(token), json={
+        "question": "这门课主要讲什么？", "course_id": cid})
+    assert r.status_code == 200, r.text
+    assert r.json()["source"] != "locked"
+
+
 def test_topology_still_available_while_locked(client, admin_token, new_student):
     cid = _create_paid_course(client, admin_token)
     token, _uid, _name = new_student

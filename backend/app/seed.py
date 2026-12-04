@@ -84,7 +84,7 @@ def seed(db: Session):
             db.add(CourseChapter(course_id=c.id, title=ch_title, sort=i,
                                  duration_minutes=30 + i * 15,
                                  video_url=f"/videos/c{cidx + 1}-ch{i}.mp4",
-                                 doc_url=f"/docs/course-{cidx + 1}.html#ch{i}"))
+                                 doc_url=f"/docs/c{cidx + 1}-ch{i}.html"))
         courses.append(c)
 
     job_specs = [

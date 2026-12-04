@@ -45,7 +45,8 @@
         <h3>学习进度</h3>
         <div class="progress-flex">
           <div class="topo">
-            <svg v-if="graphLayout" :viewBox="`0 0 ${graphLayout.W} ${graphLayout.H}`" class="topo-svg" role="img" aria-label="课程知识拓扑图">
+            <div v-if="graphLayout" class="topo-scroll">
+            <svg :viewBox="`0 0 ${graphLayout.W} ${graphLayout.H}`" class="topo-svg topo-svg-fixed" :style="{ width: graphLayout.W + 'px' }" role="img" aria-label="课程知识拓扑图">
               <defs>
                 <marker id="topoArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
                   <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8" />
@@ -59,6 +60,7 @@
                 <text v-if="p.line2" :x="p.x" :y="p.y + 16" text-anchor="middle" fill="#fff" font-size="12.5" font-weight="600">{{ p.line2 }}</text>
               </g>
             </svg>
+            </div>
             <svg v-else :viewBox="`0 0 ${topoWidth} 128`" class="topo-svg" role="img" aria-label="学习进度拓扑图">
               <line v-for="(e, i) in topoEdges" :key="'e' + i" :x1="e.x1" y1="44" :x2="e.x2" y2="44" :stroke="e.done ? '#22c55e' : '#d1d5db'" stroke-width="4" stroke-linecap="round" />
               <g v-for="n in topoNodes" :key="n.id">
@@ -479,6 +481,9 @@ onMounted(load)
 .progress-flex { display: flex; gap: 28px; flex-wrap: wrap; }
 .topo { flex: 1 1 500px; min-width: 290px; }
 .topo-svg { width: 100%; height: auto; display: block; }
+/* 知识拓扑按原始尺寸渲染、容器内横向滚动，避免节点多时被整体压缩到看不清 */
+.topo-scroll { overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; }
+.topo-svg-fixed { max-width: none; }
 .reco { flex: 1 1 250px; min-width: 240px; }
 .reco h4 { margin: 2px 0 8px; font-size: 15px; color: #1e3a8a; }
 .reco ul { margin: 0; padding-left: 18px; }

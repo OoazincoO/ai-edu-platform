@@ -20,6 +20,8 @@ def test_topology_generated_from_course_content(client, student_token):
     # 节点覆盖全部章节，且每个节点都标了所属章节
     assert {n["chapter_id"] for n in data["nodes"]} == chapter_ids
     assert all(n["label"] for n in data["nodes"])
+    # 讲义一章一份、要点真实存在：节点应来自讲义要点（每章多点），而非仅章节标题
+    assert len(data["nodes"]) >= 6
     # 边两端必须是已生成的节点，且无自环
     ids = {n["id"] for n in data["nodes"]}
     assert data["edges"], "至少应有章内/章间顺序边"

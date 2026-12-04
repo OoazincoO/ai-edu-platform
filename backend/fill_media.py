@@ -7,7 +7,7 @@ edu_course_chapter 的 video_url / doc_url 两列。
 
 编号规则与 seed.py 一致：课程按 id 升序编号 n（从 1 起），章节按 sort：
   video_url = /videos/c{n}-ch{sort}.mp4
-  doc_url   = /docs/course-{n}.html#ch{sort}
+  doc_url   = /docs/c{n}-ch{sort}.html（讲义一章一份，与章节一一对应）
 只覆盖空值或本脚本托管路径（/videos/、/docs/ 开头），讲师后来手工填写的
 外部地址不会被冲掉，可安全重复运行。
 
@@ -34,7 +34,7 @@ def main():
         for ch in chapters:
             if _managed(ch.video_url) and _managed(ch.doc_url):
                 ch.video_url = f"/videos/c{n}-ch{ch.sort}.mp4"
-                ch.doc_url = f"/docs/course-{n}.html#ch{ch.sort}"
+                ch.doc_url = f"/docs/c{n}-ch{ch.sort}.html"
                 updated += 1
             else:
                 skipped += 1
