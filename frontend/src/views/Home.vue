@@ -28,7 +28,8 @@
       </div>
       <div v-loading="loadingCourses" class="card-grid">
         <el-card v-for="c in topCourses" :key="c.id" class="course-card" shadow="hover" @click="router.push(`/courses/${c.id}`)">
-          <div class="cover">{{ c.title.slice(0, 2) }}</div>
+          <img v-if="coverFor(c)" class="cover-img" :src="coverFor(c)" :alt="c.title" loading="lazy" />
+          <div v-else class="cover">{{ c.title.slice(0, 2) }}</div>
           <h3 class="c-title">{{ c.title }}</h3>
           <div class="tags">
             <el-tag size="small">{{ c.category }}</el-tag>
@@ -82,12 +83,15 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { courseApi, jobApi } from '../api'
+import { useAuthStore } from '../store/auth'
+import { coverFor } from '../utils/covers'
 
-// 路由跳转对象
+// 路由跳转对象与登录状态（批改入口文案按角色区分：学生是自查工具，教师/管理员是记录查看）
 const router = useRouter()
+const auth = useAuthStore()
 // Hero 搜索框关键词
 const keyword = ref('')
 // 首页数据：精选课程、在招岗位与统计条（全部来自现有接口汇总，不写死）
@@ -97,14 +101,14 @@ const loadingCourses = ref(true)
 const loadingJobs = ref(true)
 const stats = reactive({ courses: 0, learners: 0, jobs: 0 })
 
-// AI 助手五项入口（图标为全局注册的 Element Plus 图标组件名）
-const aiEntries = [
+// AI 助手五项入口（图标为全局注册的 Element Plus 图标组件名；批改入口按角色换名）
+const aiEntries = computed(() => [
   { path: '/ai/chat', name: '智能答疑', desc: '有问题随时问', icon: 'ChatDotRound' },
   { path: '/ai/path', name: '学习路径推荐', desc: '按目标排路线', icon: 'Compass' },
-  { path: '/ai/grade', name: '作业自动批改', desc: '提交即出反馈', icon: 'EditPen' },
+  { path: '/ai/grade', name: auth.canManage ? '批改记录' : '作业自动批改', desc: auth.canManage ? '查看学生的批改情况' : '提交即出反馈', icon: 'EditPen' },
   { path: '/ai/report', name: '学习报告', desc: '进度一目了然', icon: 'DataAnalysis' },
   { path: '/ai/interview', name: '数字人 AI 面试', desc: '模拟真实面试', icon: 'VideoCamera' }
-]
+])
 
 // Hero 搜索：跳课程广场并把关键词带过去（课程广场挂载时读取）
 function goSearch() {
@@ -163,7 +167,8 @@ onMounted(load)
 .more-btn { color: #4f46e5; font-weight: 600; }
 .course-card { cursor: pointer; transition: transform 0.22s ease; }
 .course-card:hover { transform: translateY(-4px); }
-.cover { height: 84px; border-radius: 10px; background: linear-gradient(120deg, #4f46e5 0%, #7c5cf0 48%, #06b6d4 100%); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 700; letter-spacing: 4px; margin-bottom: 12px; box-shadow: inset 0 -18px 28px rgba(255, 255, 255, 0.14); }
+.cover { height: 140px; border-radius: 10px; background: linear-gradient(120deg, #4f46e5 0%, #7c5cf0 48%, #06b6d4 100%); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 700; letter-spacing: 4px; margin-bottom: 12px; box-shadow: inset 0 -18px 28px rgba(255, 255, 255, 0.14); }
+.cover-img { width: 100%; height: 140px; object-fit: cover; border-radius: 10px; margin-bottom: 12px; display: block; }
 .c-title { margin: 0 0 8px; font-size: 16px; font-weight: 600; color: #1f2430; }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .meta { color: #909399; font-size: 13px; margin: 0 0 6px; }

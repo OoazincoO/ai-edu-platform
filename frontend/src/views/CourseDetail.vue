@@ -4,6 +4,7 @@
     <el-button link :icon="ArrowLeft" @click="router.back()">返回</el-button>
     <template v-if="course">
       <el-card class="head">
+        <img v-if="coverFor(course)" class="cover-banner" :src="coverFor(course)" :alt="course.title" />
         <el-row :gutter="16">
           <el-col :xs="24" :sm="16">
             <h2 class="title">{{ course.title }}</h2>
@@ -112,6 +113,7 @@ import { ElMessage } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import { courseApi } from '../api'
 import { useAuthStore } from '../store/auth'
+import { coverFor } from '../utils/covers'
 
 // 当前路由、路由跳转与登录状态仓库
 const route = useRoute()
@@ -234,6 +236,7 @@ onMounted(load)
 
 <style scoped>
 .head { margin-top: 8px; }
+.cover-banner { width: 100%; height: 210px; object-fit: cover; border-radius: 10px; margin-bottom: 16px; display: block; }
 .title { margin: 0 0 10px; }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .meta { color: #909399; font-size: 13px; }

@@ -63,7 +63,8 @@
     <p class="total">共 {{ total }} 门课程</p>
     <div v-loading="loading" class="card-grid">
       <el-card v-for="c in items" :key="c.id" class="course-card" shadow="hover" @click="goDetail(c.id)">
-        <div class="cover">{{ c.title.slice(0, 2) }}</div>
+        <img v-if="coverFor(c)" class="cover-img" :src="coverFor(c)" :alt="c.title" loading="lazy" />
+        <div v-else class="cover">{{ c.title.slice(0, 2) }}</div>
         <h3 class="c-title">{{ c.title }}</h3>
         <div class="tags">
           <el-tag size="small">{{ c.category }}</el-tag>
@@ -86,6 +87,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
 import { courseApi } from '../api'
+import { coverFor } from '../utils/covers'
 
 // 路由跳转对象，用于进入课程详情；route 用于读取首页搜索带过来的 keyword 参数
 const router = useRouter()
@@ -158,7 +160,8 @@ onMounted(async () => {
 .total { color: #606266; margin: 4px 0 12px; }
 .course-card { cursor: pointer; transition: transform 0.22s ease; }
 .course-card:hover { transform: translateY(-4px); }
-.cover { height: 84px; border-radius: 10px; background: linear-gradient(120deg, #4f46e5 0%, #7c5cf0 48%, #06b6d4 100%); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 700; letter-spacing: 4px; margin-bottom: 12px; box-shadow: inset 0 -18px 28px rgba(255, 255, 255, 0.14); }
+.cover { height: 140px; border-radius: 10px; background: linear-gradient(120deg, #4f46e5 0%, #7c5cf0 48%, #06b6d4 100%); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 700; letter-spacing: 4px; margin-bottom: 12px; box-shadow: inset 0 -18px 28px rgba(255, 255, 255, 0.14); }
+.cover-img { width: 100%; height: 140px; object-fit: cover; border-radius: 10px; margin-bottom: 12px; display: block; }
 .c-title { margin: 0 0 8px; font-size: 16px; font-weight: 600; color: #1f2430; }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .meta { color: #909399; font-size: 13px; margin: 0 0 6px; }

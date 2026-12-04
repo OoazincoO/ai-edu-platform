@@ -1,10 +1,10 @@
-<!-- 页面用途：AI 作业自动批改，粘贴或上传代码后展示总分、各维度评分、问题列表、修改建议与参考优化代码 -->
+<!-- 页面用途：AI 作业批改（2026-12-04 按角色拆分）：学生用批改工具自查并回看自己的历史；教师/管理员不显示自查工具，只查看学生批改记录与详情 -->
 <template>
   <div class="page">
     <el-alert :type="source === 'llm' ? 'success' : 'warning'" :closable="false" show-icon style="margin-bottom:12px"
       :title="source === 'llm' ? '当前模式：真实大模型（llm）' : '当前模式：规则模拟（rule-mock）— 用语法编译检查 + AST 结构分析 + 规范规则打分，配置 LLM_API_KEY 后可切换真实大模型批改'" />
     <el-row :gutter="12">
-      <el-col :xs="24" :sm="13">
+      <el-col v-if="!auth.canManage" :xs="24" :sm="13">
         <el-card>
           <template #header>提交作业</template>
           <el-form label-width="80px">
@@ -34,7 +34,7 @@
           </el-form>
         </el-card>
       </el-col>
-      <el-col :xs="24" :sm="11">
+      <el-col :xs="24" :sm="auth.canManage ? 24 : 11">
         <el-card v-if="result">
           <template #header>批改结果</template>
           <div class="score-row">
@@ -58,11 +58,11 @@
           <pre class="code-block">{{ result.optimized_code }}</pre>
           <el-button size="small" @click="copyResult">复制完整批改结果</el-button>
         </el-card>
-        <el-card v-else><el-empty description="提交代码后这里显示评分与建议" /></el-card>
+        <el-card v-else><el-empty :description="auth.canManage ? '点击下方任意一条学生批改记录，这里显示批改详情' : '提交代码后这里显示评分与建议'" /></el-card>
       </el-col>
     </el-row>
 
-    <el-card style="margin-top:12px">
+    <el-card v-if="!auth.canManage" style="margin-top:12px">
       <template #header>我的批改历史（点击可回看结果）</template>
       <el-empty v-if="history.length === 0" description="暂无批改记录" :image-size="56" />
       <div v-for="h in history" :key="h.id" class="hist-item" @click="viewHistory(h)">
