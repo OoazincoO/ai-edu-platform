@@ -83,12 +83,13 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
 import { courseApi } from '../api'
 
-// 路由跳转对象，用于进入课程详情
+// 路由跳转对象，用于进入课程详情；route 用于读取首页搜索带过来的 keyword 参数
 const router = useRouter()
+const route = useRoute()
 // 列表加载状态
 const loading = ref(false)
 // 当前页课程列表与符合条件的课程总数
@@ -144,8 +145,9 @@ function goDetail(id) {
   router.push(`/courses/${id}`)
 }
 
-// 页面挂载时先拉取筛选项（失败不阻断列表），再加载第一页课程
+// 页面挂载时先拉取筛选项（失败不阻断列表）；若从首页搜索跳入则预填关键词，再加载第一页课程
 onMounted(async () => {
+  if (route.query.keyword) query.keyword = String(route.query.keyword)
   try { Object.assign(filters, await courseApi.filters()) } catch { /* 忽略 */ }
   load()
 })

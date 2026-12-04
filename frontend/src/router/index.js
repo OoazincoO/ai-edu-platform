@@ -8,8 +8,8 @@ const routes = [
   {
     path: '/',
     component: () => import('../layout/MainLayout.vue'),
-    redirect: '/courses',
     children: [
+      { path: '', name: 'home', component: () => import('../views/Home.vue'), meta: { public: true, title: '首页' } },
       { path: 'courses', name: 'courses', component: () => import('../views/Courses.vue'), meta: { public: true, title: '课程广场' } },
       { path: 'courses/:id', name: 'course-detail', component: () => import('../views/CourseDetail.vue'), meta: { public: true, title: '课程详情' } },
       { path: 'my/learning', name: 'my-learning', component: () => import('../views/MyLearning.vue'), meta: { title: '我的学习' } },
@@ -29,7 +29,7 @@ const routes = [
       { path: 'community/:id', name: 'community-post', component: () => import('../views/CommunityPost.vue'), meta: { public: true, title: '帖子详情' } }
     ]
   },
-  { path: '/:pathMatch(.*)*', redirect: '/courses' }
+  { path: '/:pathMatch(.*)*', redirect: '/' }
 ]
 
 // 创建使用 HTML5 History 模式的路由实例

@@ -2,7 +2,7 @@
 <template>
   <el-container class="layout">
     <el-aside class="sidebar" width="232px">
-      <div class="brand" @click="router.push('/courses')">
+      <div class="brand" @click="router.push('/')">
         <span class="brand-badge"><el-icon :size="20"><Reading /></el-icon></span>
         <span class="brand-meta">
           <span class="brand-text">智慧教育平台</span>
