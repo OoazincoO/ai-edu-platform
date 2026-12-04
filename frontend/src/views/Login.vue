@@ -62,7 +62,7 @@ async function doLogin() {
   try {
     await auth.login(loginForm.username, loginForm.password)
     ElMessage.success('登录成功')
-    router.push(route.query.redirect || '/courses')
+    router.push(route.query.redirect || '/')
   } catch { /* 拦截器已提示 */ } finally { loading.value = false }
 }
 

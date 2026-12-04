@@ -309,7 +309,8 @@ def create_course(body: CourseIn, db: Session = Depends(get_db),
     db.flush()
     for ch in body.chapters:
         db.add(CourseChapter(course_id=c.id, title=ch.title, sort=ch.sort,
-                             duration_minutes=ch.duration_minutes))
+                             duration_minutes=ch.duration_minutes,
+                             video_url=ch.video_url, doc_url=ch.doc_url))
     db.commit()
     db.refresh(c)
     return course_out(c)
@@ -359,10 +360,12 @@ def update_course(course_id: int, body: CourseIn, db: Session = Depends(get_db),
                 obj = existing[ch.id]
                 obj.title, obj.sort, obj.duration_minutes = (
                     ch.title, ch.sort, ch.duration_minutes)
+                obj.video_url, obj.doc_url = ch.video_url, ch.doc_url
                 keep_ids.add(ch.id)
             else:
                 db.add(CourseChapter(course_id=c.id, title=ch.title, sort=ch.sort,
-                                     duration_minutes=ch.duration_minutes))
+                                     duration_minutes=ch.duration_minutes,
+                                     video_url=ch.video_url, doc_url=ch.doc_url))
         for oid, obj in existing.items():
             if oid not in keep_ids:
                 db.delete(obj)

@@ -106,6 +106,8 @@ class CourseChapter(Base):
     title = Column(String(150), nullable=False)  # 章节标题
     sort = Column(Integer, default=1)  # 排序序号，越小越靠前
     duration_minutes = Column(Integer, default=0)  # 预计学习时长（分钟）
+    video_url = Column(String(500))  # 章节视频地址，可空（空时详情页显示视频占位）
+    doc_url = Column(String(500))  # 章节文档地址，可空
     course = relationship("Course", back_populates="chapters")  # 所属课程对象
 
 

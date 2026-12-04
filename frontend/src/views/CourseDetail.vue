@@ -43,8 +43,20 @@
 
       <el-card class="block">
         <h3>课程目录</h3>
+        <p class="meta" style="margin:4px 0 8px">点章节行左侧的展开箭头，可观看本章视频或打开本章文档。</p>
         <el-empty v-if="chapters.length === 0" description="暂无目录" />
         <el-table v-else :data="chapters" :show-header="false" style="width:100%" :row-class-name="chapterRowClass">
+          <el-table-column type="expand">
+            <template #default="{ row }">
+              <div class="ch-media">
+                <video v-if="row.video_url" :src="row.video_url" controls preload="metadata" class="ch-video"></video>
+                <div v-else class="ch-video-empty">课程视频位 · 讲师尚未上传本章视频</div>
+                <div v-if="row.doc_url" class="ch-doc">
+                  <a :href="row.doc_url" target="_blank" rel="noopener">打开本章文档</a>
+                </div>
+              </div>
+            </template>
+          </el-table-column>
           <el-table-column prop="sort" label="序" width="50" />
           <el-table-column prop="title" label="章节" />
           <el-table-column prop="duration_minutes" label="时长" width="110">
@@ -251,4 +263,10 @@ onMounted(load)
 .c-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .price { color: #f56c6c; font-size: 18px; }
 :deep(.last-chapter-row) { background: #fdf6ec; }
+.ch-media { padding: 10px 16px 14px 58px; }
+.ch-video { width: 100%; max-width: 640px; max-height: 360px; border-radius: 8px; background: #000; display: block; }
+.ch-video-empty { max-width: 640px; padding: 34px 0; text-align: center; color: #909399; background: #f5f7fa; border: 1px dashed #c0c4cc; border-radius: 8px; font-size: 14px; }
+.ch-doc { margin-top: 10px; }
+.ch-doc a { color: #409eff; text-decoration: none; font-size: 14px; }
+.ch-doc a:hover { text-decoration: underline; }
 </style>

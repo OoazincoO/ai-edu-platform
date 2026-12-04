@@ -47,17 +47,17 @@ router.beforeEach((to) => {
   if (!to.meta.public && !auth.isLoggedIn) {
     return { path: '/login', query: { redirect: to.fullPath } }
   }
-  // 已登录再访问登录页没有意义，直接送回课程广场
+  // 已登录再访问登录页没有意义，直接送回首页
   if (to.path === '/login' && auth.isLoggedIn) {
-    return { path: '/courses' }
+    return { path: '/' }
   }
-  // 后台管理仅管理员/教师可进，普通学生直接输入地址也会被拦回课程广场
+  // 后台管理仅管理员/教师可进，普通学生直接输入地址也会被拦回首页
   if (to.meta.manageOnly && !auth.canManage) {
-    return { path: '/courses' }
+    return { path: '/' }
   }
   // 教师申请审核仅管理员可进（教师也不能审身份申请）
   if (to.meta.adminOnly && !auth.isAdmin) {
-    return { path: '/courses' }
+    return { path: '/' }
   }
   // 校验通过，放行本次跳转
   return true

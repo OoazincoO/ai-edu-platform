@@ -6,7 +6,7 @@
         <!-- 课程管理：admin / teacher -->
         <el-tab-pane label="课程管理" name="courses">
           <el-button type="primary" class="mb" @click="openCourse()">新建课程</el-button>
-          <el-table :data="courses" stripe style="width:100%">
+          <el-table :data="visibleCourses" stripe style="width:100%">
             <el-table-column prop="title" label="课程" min-width="180" />
             <el-table-column prop="category" label="类别" width="80" />
             <el-table-column prop="teacher_name" label="讲师" width="100" />
@@ -160,7 +160,7 @@
           <el-select v-model="courseForm.level"><el-option v-for="c in ['入门', '进阶', '高级']" :key="c" :label="c" :value="c" /></el-select>
         </el-form-item>
         <el-form-item label="讲师">
-          <el-select v-model="courseForm.teacher_id" placeholder="选择讲师">
+          <el-select v-model="courseForm.teacher_id" placeholder="选择讲师" :disabled="auth.isTeacher">
             <el-option v-for="t in teachers" :key="t.id" :label="t.name" :value="t.id" />
           </el-select>
         </el-form-item>
@@ -184,14 +184,20 @@
         </el-form-item>
         <el-form-item label="章节">
           <div class="chapters">
-            <div v-for="(ch, i) in courseForm.chapters" :key="i" class="ch-row">
-              <el-input v-model="ch.title" placeholder="章节标题" />
-              <el-input-number v-model="ch.duration_minutes" :min="0" :max="600" controls-position="right" placeholder="分钟" />
-              <el-button link :disabled="i === 0" @click="moveChapter(i, -1)">上移</el-button>
-              <el-button link :disabled="i === courseForm.chapters.length - 1" @click="moveChapter(i, 1)">下移</el-button>
-              <el-button type="danger" link @click="courseForm.chapters.splice(i, 1)">删除</el-button>
+            <div v-for="(ch, i) in courseForm.chapters" :key="i" class="ch-block">
+              <div class="ch-row">
+                <el-input v-model="ch.title" placeholder="章节标题" />
+                <el-input-number v-model="ch.duration_minutes" :min="0" :max="600" controls-position="right" placeholder="分钟" />
+                <el-button link :disabled="i === 0" @click="moveChapter(i, -1)">上移</el-button>
+                <el-button link :disabled="i === courseForm.chapters.length - 1" @click="moveChapter(i, 1)">下移</el-button>
+                <el-button type="danger" link @click="courseForm.chapters.splice(i, 1)">删除</el-button>
+              </div>
+              <div class="ch-row">
+                <el-input v-model="ch.video_url" size="small" placeholder="视频地址（可空，填了学生端目录里能直接播放）" />
+                <el-input v-model="ch.doc_url" size="small" placeholder="文档地址（可空）" />
+              </div>
             </div>
-            <el-button link type="primary" @click="courseForm.chapters.push({ title: '', sort: courseForm.chapters.length + 1, duration_minutes: 0 })">+ 添加章节</el-button>
+            <el-button link type="primary" @click="courseForm.chapters.push({ title: '', sort: courseForm.chapters.length + 1, duration_minutes: 0, video_url: '', doc_url: '' })">+ 添加章节</el-button>
           </div>
         </el-form-item>
       </el-form>
@@ -283,6 +289,9 @@ const jobs = ref([])
 const applications = ref([])
 const orders = ref([])
 const users = ref([])
+// 教师归属过滤：教师在课程管理里只看到自己名下的课程（后端另有 403 归属校验兜底，管理员不限）
+const myTeacherId = computed(() => teachers.value.find((t) => t.user_id === auth.user?.id)?.id ?? null)
+const visibleCourses = computed(() => (auth.isTeacher ? courses.value.filter((c) => c.teacher_id === myTeacherId.value) : courses.value))
 // 订单状态筛选、用户角色筛选与用户搜索关键词
 const orderStatus = ref('')
 const userRole = ref('')
@@ -360,10 +369,10 @@ async function openCourse(row) {
     const detail = await courseApi.detail(row.id)
     Object.assign(courseForm, {
       id: row.id, title: row.title, category: row.category, tech_system: row.tech_system || '', direction: row.direction || '', level: row.level || '入门', is_free: row.is_free, price: row.price, intro: row.intro || '', cover_url: row.cover_url || '', teacher_id: row.teacher_id,
-      chapters: (detail.chapters || []).map((ch) => ({ id: ch.id, title: ch.title, sort: ch.sort, duration_minutes: ch.duration_minutes }))
+      chapters: (detail.chapters || []).map((ch) => ({ id: ch.id, title: ch.title, sort: ch.sort, duration_minutes: ch.duration_minutes, video_url: ch.video_url || '', doc_url: ch.doc_url || '' }))
     })
   } else {
-    Object.assign(courseForm, { id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', is_free: true, price: 0, intro: '', cover_url: '', teacher_id: teachers.value[0]?.id || null, chapters: [{ title: '', sort: 1, duration_minutes: 0 }] })
+    Object.assign(courseForm, { id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', is_free: true, price: 0, intro: '', cover_url: '', teacher_id: auth.isTeacher && myTeacherId.value ? myTeacherId.value : (teachers.value[0]?.id || null), chapters: [{ title: '', sort: 1, duration_minutes: 0, video_url: '', doc_url: '' }] })
   }
   courseVisible.value = true
 }
@@ -386,7 +395,7 @@ async function saveCourse() {
   if (!courseForm.title || !courseForm.teacher_id) return ElMessage.warning('标题和讲师必填')
   courseSaving.value = true
   try {
-    const payload = { ...courseForm, chapters: courseForm.chapters.filter((c) => c.title).map((c, i) => ({ ...c, sort: i + 1 })) }
+    const payload = { ...courseForm, chapters: courseForm.chapters.filter((c) => c.title).map((c, i) => ({ ...c, sort: i + 1, video_url: c.video_url || null, doc_url: c.doc_url || null })) }
     delete payload.id
     try {
       if (courseForm.id) await courseApi.update(courseForm.id, payload)

@@ -67,7 +67,7 @@ def seed(db: Session):
     ]
     courses = []
     # 按规格表逐门建课程：created_at 用 now 减去 days 天错开上架时间，让列表按时间排序时看起来像真实运营数据而非同一时刻批量导入
-    for title, cat, system, direction, level, free, price, tidx, rating, learners, days in course_specs:
+    for cidx, (title, cat, system, direction, level, free, price, tidx, rating, learners, days) in enumerate(course_specs):
         c = Course(title=title, category=cat, tech_system=system, direction=direction,
                    level=level, is_free=free, price=price,
                    intro=f"{title}：系统讲解核心概念并配有配套练习，适合{level}阶段学习者。",
@@ -80,8 +80,13 @@ def seed(db: Session):
         # 每门课统一生成三章演示章节，时长按章递增，仅作目录展示用
         for i, ch_title in enumerate(
                 [f"第一章 {title}概述", f"第二章 {title}核心知识", f"第三章 {title}综合练习"], 1):
+            # 第一门课的第一章预置一个公开示例视频，让章节视频位开箱即可演示；
+            # 其余章节 video_url 留空，详情页显示视频占位，讲师可在后台补填
+            demo_video = ("https://www.w3schools.com/html/mov_bbb.mp4"
+                          if cidx == 0 and i == 1 else None)
             db.add(CourseChapter(course_id=c.id, title=ch_title, sort=i,
-                                 duration_minutes=30 + i * 15))
+                                 duration_minutes=30 + i * 15,
+                                 video_url=demo_video))
         courses.append(c)
 
     job_specs = [

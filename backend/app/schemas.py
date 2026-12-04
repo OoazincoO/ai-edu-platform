@@ -130,6 +130,8 @@ class ChapterIn(BaseModel):
     title: str
     sort: int = 1
     duration_minutes: int = Field(default=0, ge=0, le=600)
+    video_url: Optional[str] = Field(default=None, max_length=500)  # 章节视频地址，可空
+    doc_url: Optional[str] = Field(default=None, max_length=500)  # 章节文档地址，可空
 
 
 class ChapterOut(ChapterIn):

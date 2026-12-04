@@ -19,6 +19,8 @@ _ADDS = [
     ("edu_user", "role_apply_status", "VARCHAR(20) NOT NULL DEFAULT 'none'", None),  # 教师身份申请状态
     ("edu_user", "role_apply_reason", "TEXT", None),  # 教师身份申请理由
     ("edu_user", "role_apply_at", "DATETIME", None),  # 教师身份申请时间
+    ("edu_course_chapter", "video_url", "VARCHAR(500)", None),  # 章节视频地址
+    ("edu_course_chapter", "doc_url", "VARCHAR(500)", None),  # 章节文档地址
 ]
 
 
