@@ -4,7 +4,7 @@
 修改个人资料与已登录状态下修改密码。公开注册固定为 student 角色，
 teacher/admin 账号只能由管理员在后台（/api/admin）创建或调整。
 包含接口：POST /register、POST /login、GET /me、
-PUT /profile、PUT /password。
+PUT /profile、PUT /password、POST /teacher-application（教师身份申请）。
 """
 from datetime import datetime
 
@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 from ..config import JWT_SECRET
 from ..database import get_db
 from ..models import User
-from ..schemas import LoginIn, PasswordIn, ProfileIn, RegisterIn, UserOut
+from ..schemas import (LoginIn, PasswordIn, ProfileIn, RegisterIn,
+                       TeacherApplyIn, UserOut)
 from ..security import (_token_version_ok, create_token, get_current_user,
                         hash_password, oauth2_scheme, verify_password)
 
@@ -107,6 +108,30 @@ def me(user: User = Depends(get_current_user)):
     权限：需登录（get_current_user 已按令牌解析出当前用户）。
     返回：当前用户的 UserOut。
     """
+    return user
+
+
+# 接口：POST /api/auth/teacher-application —— 需登录，仅学生可提交
+@router.post("/teacher-application", response_model=UserOut)
+def apply_teacher(body: TeacherApplyIn, user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """学生申请教师身份：只登记申请（状态置 pending），不直接改角色。
+
+    权限：需登录且当前角色为 student（teacher/admin 无需申请）。
+    生效路径：管理员在后台「教师申请」页审核（/api/admin/teacher-applications），
+    通过后角色才变更为 teacher 并自动生成讲师档案，结果以站内通知告知申请人。
+    重复提交拦截：已有一条待审核申请时返回 400；被拒绝后可重新申请。
+    返回：更新后的 UserOut（含 role_apply_status=pending）。
+    """
+    if user.role != "student":
+        raise HTTPException(status_code=400, detail="只有学生可以申请教师身份")
+    if user.role_apply_status == "pending":
+        raise HTTPException(status_code=400, detail="已有一条待审核的申请，请等待管理员审核")
+    user.role_apply_status = "pending"
+    user.role_apply_reason = body.reason.strip()
+    user.role_apply_at = datetime.now()
+    db.commit()
+    db.refresh(user)
     return user
 
 

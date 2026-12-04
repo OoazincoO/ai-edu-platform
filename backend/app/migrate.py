@@ -16,6 +16,9 @@ _ADDS = [
     ("edu_notification", "related_id", "INTEGER", None),
     ("edu_course", "updated_at", "DATETIME",
      "UPDATE edu_course SET updated_at = created_at WHERE updated_at IS NULL"),  # 审计#25 收藏更新判定
+    ("edu_user", "role_apply_status", "VARCHAR(20) NOT NULL DEFAULT 'none'", None),  # 教师身份申请状态
+    ("edu_user", "role_apply_reason", "TEXT", None),  # 教师身份申请理由
+    ("edu_user", "role_apply_at", "DATETIME", None),  # 教师身份申请时间
 ]
 
 

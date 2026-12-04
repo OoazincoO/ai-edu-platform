@@ -8,7 +8,8 @@ export const authApi = {
   refresh: () => http.post('/auth/refresh'),
   me: () => http.get('/auth/me'),
   updateProfile: (data) => http.put('/auth/profile', data),
-  changePassword: (data) => http.put('/auth/password', data)
+  changePassword: (data) => http.put('/auth/password', data),
+  applyTeacher: (reason) => http.post('/auth/teacher-application', { reason })
 }
 
 // 课程接口：课程列表与筛选、详情、增删改、收藏、开始学习、订单支付、进度、评论及我的课程数据
@@ -99,5 +100,7 @@ export const adminApi = {
   updateOrder: (id, status) => http.put(`/admin/orders/${id}`, { status }),
   shelfJob: (id, status) => http.put(`/admin/jobs/${id}/shelf`, { status }),
   listApplications: (params) => http.get('/admin/applications', { params }),
-  reviewApplication: (id, data) => http.put(`/admin/applications/${id}/review`, data)
+  reviewApplication: (id, data) => http.put(`/admin/applications/${id}/review`, data),
+  listTeacherApplications: (params) => http.get('/admin/teacher-applications', { params }),
+  reviewTeacherApplication: (userId, data) => http.put(`/admin/teacher-applications/${userId}/review`, data)
 }

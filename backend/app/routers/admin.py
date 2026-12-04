@@ -185,6 +185,74 @@ def reset_password(user_id: int, body: ResetPasswordIn,
 
 
 # ---- 课程上下架 ----
+# 接口：GET /api/admin/teacher-applications —— 仅管理员（教师身份申请列表，服务端分页）
+@router.get("/teacher-applications")
+def list_teacher_applications(status: str = "pending",
+                              page: int = Query(1, ge=1),
+                              size: int = Query(20, ge=1, le=100),
+                              db: Session = Depends(get_db),
+                              _: User = Depends(require_roles("admin"))):
+    """按申请状态列出教师身份申请，默认只看待审核（pending）。
+
+    参数：status 可取 pending/approved/rejected，非法值返回 400；
+    page/size 分页（与用户列表同一约定）。
+    返回：{"total", "page", "size", "items": [UserOut]}，按申请时间倒序，
+    最新申请排在最前。
+    """
+    if status not in ("pending", "approved", "rejected"):
+        raise HTTPException(status_code=400, detail="status 只能是 pending/approved/rejected")
+    q = db.query(User).filter(User.role_apply_status == status)
+    total = q.count()
+    users = (q.order_by(User.role_apply_at.desc(), User.id.desc())
+             .offset((page - 1) * size).limit(size).all())
+    return {"total": total, "page": page, "size": size,
+            "items": [UserOut.model_validate(u) for u in users]}
+
+
+# 接口：PUT /api/admin/teacher-applications/{user_id}/review —— 仅管理员
+@router.put("/teacher-applications/{user_id}/review", response_model=UserOut)
+def review_teacher_application(user_id: int, body: ReviewIn,
+                               db: Session = Depends(get_db),
+                               _: User = Depends(require_roles("admin"))):
+    """审核一条教师身份申请：通过 → 角色改 teacher 并自动建讲师档案；拒绝 → 记录结论。
+
+    参数：body 为 ReviewIn（status 只接受 通过/拒绝，review_remark 可选）。
+    终态保护：只有 pending 的申请可审核，已处理过的重复提交返回 400。
+    通过时若该用户尚无绑定的讲师档案，自动以昵称（缺省用用户名）建一份，
+    保证新教师登录后能立刻建课；同名档案已存在时以「昵称（用户名）」避让。
+    通知联动：无论通过或拒绝，都给申请人写一条「系统」站内通知（含审核备注）。
+    返回：更新后的 UserOut；用户不存在 404。
+    """
+    if body.status not in ("通过", "拒绝"):
+        raise HTTPException(status_code=400, detail="审核结论只能是 通过 或 拒绝")
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    if u.role_apply_status != "pending":
+        raise HTTPException(status_code=400, detail="该申请已审核处理，不能重复审核")
+    remark = (body.review_remark or "").strip()
+    if body.status == "通过":
+        u.role = "teacher"
+        u.role_apply_status = "approved"
+        if not db.query(Teacher).filter(Teacher.user_id == u.id).first():
+            name = u.nickname or u.username
+            if db.query(Teacher).filter(Teacher.name == name).first():
+                name = f"{name}（{u.username}）"
+            db.add(Teacher(name=name, user_id=u.id))
+        title = "教师身份申请已通过"
+        content = "恭喜，您的教师身份申请已审核通过，现在起可以创建课程了。"
+    else:
+        u.role_apply_status = "rejected"
+        title = "教师身份申请未通过"
+        content = "很抱歉，您的教师身份申请本次未获通过，可完善资料后重新申请。"
+    if remark:
+        content += f"管理员备注：{remark}"
+    db.add(Notification(user_id=u.id, type="系统", title=title, content=content))
+    db.commit()
+    db.refresh(u)
+    return u
+
+
 # 接口：PUT /api/admin/courses/{course_id}/shelf —— admin 或 teacher
 @router.put("/courses/{course_id}/shelf")
 def shelf_course(course_id: int, body: ShelfIn, db: Session = Depends(get_db),

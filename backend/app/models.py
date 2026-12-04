@@ -44,6 +44,11 @@ class User(Base):
     email = Column(String(100))  # 邮箱
     status = Column(Integer, default=1)  # 账号状态：1 启用 / 0 禁用
     token_version = Column(Integer, default=0, nullable=False)  # 令牌版本号：改密/重置时 +1，旧 JWT 立即失效（审计#1）
+    # 教师身份申请（注册默认 student，教师身份走申请+管理员审核，不开放自助提权）：
+    # none 未申请 / pending 待审核 / approved 已通过 / rejected 已拒绝（拒绝后可再次申请）
+    role_apply_status = Column(String(20), nullable=False, default="none")
+    role_apply_reason = Column(Text)  # 申请理由（申请人填写）
+    role_apply_at = Column(DateTime)  # 最近一次申请时间
     created_at = Column(DateTime, default=now)  # 注册时间
 
 

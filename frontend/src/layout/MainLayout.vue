@@ -21,6 +21,7 @@
           <el-menu-item index="/ai/interview">数字人 AI 面试</el-menu-item>
         </el-sub-menu>
         <el-menu-item v-if="auth.canManage" index="/admin">后台管理</el-menu-item>
+        <el-menu-item v-if="auth.isAdmin" index="/admin/teacher-applications">教师申请</el-menu-item>
       </el-menu>
       <el-dropdown v-if="auth.isLoggedIn" trigger="click" @command="onNotifCommand" class="bell-box">
         <el-badge :value="unread" :hidden="unread === 0" type="danger" class="bell-badge">

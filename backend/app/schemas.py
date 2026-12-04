@@ -72,7 +72,18 @@ class UserOut(BaseModel):
     phone: Optional[str] = None
     email: Optional[str] = None
     status: int
+    role_apply_status: str = "none"  # 教师身份申请状态：none/pending/approved/rejected
+    role_apply_reason: Optional[str] = None
+    role_apply_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
+
+
+class TeacherApplyIn(BaseModel):
+    """教师身份申请请求：学生自助申请教师身份，填申请理由，管理员审核通过后才生效。
+
+    注册默认 student 且角色写死，防自助提权；本接口是唯一的教师身份自助通道。
+    """
+    reason: str = Field(min_length=2, max_length=500)
 
 
 class UserAdminIn(BaseModel):

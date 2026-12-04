@@ -18,6 +18,7 @@ const routes = [
       { path: 'my/applications', name: 'my-applications', component: () => import('../views/MyApplications.vue'), meta: { title: '我的申请' } },
       { path: 'profile', name: 'profile', component: () => import('../views/Profile.vue'), meta: { title: '个人中心' } },
       { path: 'admin', name: 'admin', component: () => import('../views/Admin.vue'), meta: { title: '后台管理', manageOnly: true } },
+      { path: 'admin/teacher-applications', name: 'teacher-applications', component: () => import('../views/TeacherApplications.vue'), meta: { title: '教师申请', adminOnly: true } },
       { path: 'ai/chat', name: 'ai-chat', component: () => import('../views/AiChat.vue'), meta: { title: '智能答疑' } },
       { path: 'ai/path', name: 'ai-path', component: () => import('../views/AiPath.vue'), meta: { title: '学习路径推荐' } },
       { path: 'ai/grade', name: 'ai-grade', component: () => import('../views/AiGrade.vue'), meta: { title: '作业自动批改' } },
@@ -52,6 +53,10 @@ router.beforeEach((to) => {
   }
   // 后台管理仅管理员/教师可进，普通学生直接输入地址也会被拦回课程广场
   if (to.meta.manageOnly && !auth.canManage) {
+    return { path: '/courses' }
+  }
+  // 教师申请审核仅管理员可进（教师也不能审身份申请）
+  if (to.meta.adminOnly && !auth.isAdmin) {
     return { path: '/courses' }
   }
   // 校验通过，放行本次跳转

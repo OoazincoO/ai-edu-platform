@@ -15,8 +15,6 @@
             </el-form-item>
             <el-button type="primary" size="large" class="full" :loading="loading" @click="doLogin">登录</el-button>
           </el-form>
-          <el-alert class="demo" type="info" :closable="false" show-icon
-            title="演示账号：admin/admin123（管理员）· teacher/teacher123（教师）· student/student123（学生）" />
         </el-tab-pane>
         <el-tab-pane label="注册" name="register">
           <el-form :model="regForm" label-width="0" @submit.prevent="doRegister">
@@ -27,6 +25,8 @@
             <el-form-item><el-input v-model="regForm.email" placeholder="邮箱（可选）" size="large" /></el-form-item>
             <el-button type="primary" size="large" class="full" :loading="loading" @click="doRegister">注册并去登录</el-button>
           </el-form>
+          <el-alert class="tip" type="info" :closable="false" show-icon
+            title="注册后默认为学生账号。教师身份不在注册时选择：登录后到「个人中心」提交教师身份申请，管理员审核通过后开通。" />
         </el-tab-pane>
       </el-tabs>
     </el-card>
@@ -87,5 +87,5 @@ async function doRegister() {
 .title { text-align: center; margin: 6px 0 4px; }
 .sub { text-align: center; color: #909399; font-size: 13px; margin: 0 0 10px; }
 .full { width: 100%; }
-.demo { margin-top: 14px; }
+.tip { margin-top: 14px; }
 </style>
