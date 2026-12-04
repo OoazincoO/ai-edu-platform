@@ -42,6 +42,11 @@ def _extract_json(text: str) -> Optional[dict]:
     return None
 
 
+def is_configured() -> bool:
+    """是否已配置大模型 Key（与 generate() 的降级判定同一口径）。"""
+    return bool(os.getenv("LLM_API_KEY"))
+
+
 def generate(prompt: str, schema: Optional[dict] = None) -> Optional[dict]:
     """调用大模型生成结构化结果（AI 功能的统一入口）。
 

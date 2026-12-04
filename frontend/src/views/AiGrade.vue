@@ -29,9 +29,23 @@
                 <el-button>上传 .py / .txt 文件</el-button>
               </el-upload>
               <span v-if="fileName" class="meta" style="margin-left:8px">已读取：{{ fileName }}</span>
+              <el-button :loading="running" style="margin-left:12px" @click="runCode">运行代码</el-button>
               <el-button type="primary" :loading="loading" style="margin-left:12px" @click="submit">开始批改</el-button>
             </el-form-item>
           </el-form>
+          <div v-if="runResult" class="run-box">
+            <div class="run-head">
+              <el-tag :type="runResult.status === 'ok' ? 'success' : runResult.status === 'blocked' ? 'danger' : 'warning'">{{ runStatusText }}</el-tag>
+              <span class="meta" style="margin-left:8px">耗时 {{ runResult.duration_ms }} ms</span>
+              <span class="meta" style="margin-left:8px">代码先过静态安全检查（拦截危险导入与调用），通过后在沙箱子进程中运行（超时 3 秒、输出上限、资源受限）</span>
+            </div>
+            <ul v-if="runResult.status === 'blocked'" class="run-issues">
+              <li v-for="(it, i) in runResult.issues" :key="i">第 {{ it.line }} 行：{{ it.message }}</li>
+            </ul>
+            <pre v-if="runResult.stdout" class="run-out">{{ runResult.stdout }}</pre>
+            <pre v-if="runResult.stderr" class="run-err">{{ runResult.stderr }}</pre>
+            <div v-if="runResult.status === 'ok' && !runResult.stdout" class="meta">（程序运行结束，没有输出）</div>
+          </div>
         </el-card>
       </el-col>
       <el-col :xs="24" :sm="auth.canManage ? 24 : 11">
@@ -108,6 +122,30 @@ const records = ref([])
 
 // 把后端时间字符串格式化为「年-月-日 时:分」展示
 function fmtTime(t) { return t ? String(t).replace('T', ' ').slice(0, 16) : '' }
+// 内嵌运行环境：运行状态与最近一次运行结果（blocked/ok/error/timeout）
+const running = ref(false)
+const runResult = ref(null)
+const runStatusText = computed(() => ({
+  blocked: '安全检查未通过，未执行',
+  ok: '运行成功',
+  error: '运行出错',
+  timeout: '运行超时（已强制停止）'
+}[runResult.value?.status] || ''))
+
+// 运行代码：把表单里的代码发给后端，先过安全检查再在沙箱里执行，输出实时回显
+async function runCode() {
+  if (!form.code.trim()) { ElMessage.warning('先写点代码再运行'); return }
+  running.value = true
+  runResult.value = null
+  try {
+    runResult.value = await aiApi.runCode(form.code)
+  } catch {
+    ElMessage.error('运行请求失败')
+  } finally {
+    running.value = false
+  }
+}
+
 // 批改结果：总分、维度分、评语、问题、建议与参考代码，未提交时为空
 const result = ref(null)
 // 批改请求进行中状态
@@ -195,6 +233,12 @@ onMounted(async () => {
 .list { margin: 4px 0 10px; padding-left: 20px; line-height: 1.8; font-size: 14px; }
 .code-block { background: #282c34; color: #abb2bf; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 13px; line-height: 1.6; }
 .meta { color: #909399; font-size: 13px; }
+.run-box { margin-top: 4px; border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px 14px; background: #fbfcfe; }
+.run-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.run-issues { margin: 0 0 8px; padding-left: 18px; color: #dc2626; line-height: 1.8; font-size: 13.5px; }
+.run-out, .run-err { margin: 0 0 8px; background: #0f172a; padding: 10px 12px; border-radius: 8px; overflow: auto; max-height: 260px; font-family: Consolas, Menlo, monospace; font-size: 13px; white-space: pre-wrap; word-break: break-all; }
+.run-out { color: #d1fae5; }
+.run-err { color: #fca5a5; }
 .hist-item { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-top: 1px solid #ebeef5; cursor: pointer; flex-wrap: wrap; }
 .hist-item:first-of-type { border-top: none; }
 .hist-item:hover { background: #f5f7fa; }

@@ -94,6 +94,14 @@ async function scrollDown() {
 // 加载历史会话列表
 async function loadSessions() { sessions.value = await aiApi.qaSessions() }
 
+// 进页面向后端确认真实 AI 模式（横幅据此显示），避免默认停在 rule-mock 与实际不符
+async function loadMode() {
+  try {
+    const r = await aiApi.mode()
+    if (r && r.mode) source.value = r.mode
+  } catch { /* 查询失败时保留默认提示，不打扰使用 */ }
+}
+
 // 复制一条 AI 回答（审计#14）
 async function copyAnswer(text) {
   await navigator.clipboard.writeText(text || '')
@@ -126,7 +134,8 @@ async function send() {
   try {
     const res = await aiApi.qa({ question: q, course_id: courseId.value, session_id: sessionId.value })
     sessionId.value = res.session_id
-    source.value = res.source
+    // locked 是付费拦截提示而非生成模式，不拿它刷新顶部模式横幅
+    if (res.source === 'llm' || res.source === 'rule-mock') source.value = res.source
     messages.value.push({ role: 'assistant', content: res.answer })
     await loadSessions()
   } catch (e) {
@@ -139,6 +148,7 @@ async function send() {
 
 // 页面挂载时加载关联课程选项与历史会话列表；带 course_id 参数进入时预选该课程
 onMounted(async () => {
+  loadMode()
   const res = await courseApi.list({ size: 100 })
   courses.value = res.items
   const qCourse = Number(route.query.course_id)

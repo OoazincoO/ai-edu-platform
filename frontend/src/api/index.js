@@ -52,6 +52,8 @@ export const jobApi = {
 // 而后端其实已调用成功（答疑还会落库，重发即重复）；后端 LLM 超时 60 秒小于此值
 const AI_TIMEOUT = 120000
 export const aiApi = {
+  mode: () => http.get('/ai/mode'),
+  runCode: (code) => http.post('/ai/run-code', { code }, { timeout: AI_TIMEOUT }),
   qa: (data) => http.post('/ai/qa', data, { timeout: AI_TIMEOUT }),
   qaSessions: () => http.get('/ai/qa/sessions'),
   qaSessionDetail: (sessionId) => http.get(`/ai/qa/sessions/${sessionId}`),

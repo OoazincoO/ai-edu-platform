@@ -24,12 +24,12 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from .. import llm_client
+from .. import code_runner, llm_client
 from ..database import get_db
 from ..models import (AIChatLog, Course, CourseTopology, GradeRecord,
                       InterviewRecord, Job, LearnRecord, Teacher, User)
 from ..schemas import (GradeIn, GradeRecordOut, InterviewAnswerIn,
-                       InterviewStartIn, LearningPathIn, QAIn)
+                       InterviewStartIn, LearningPathIn, QAIn, RunCodeIn)
 from ..security import get_current_user, require_roles
 
 router = APIRouter(prefix="/api/ai", tags=["AI学习助手"])
@@ -42,6 +42,27 @@ def _llm(prompt: str, schema: Optional[dict] = None) -> Optional[dict]:
     except Exception:
         return None
     return result if isinstance(result, dict) else None
+
+
+@router.post("/run-code")
+def run_student_code(body: RunCodeIn, user: User = Depends(get_current_user)):
+    """作业批改内嵌运行环境：学生代码先过静态安全检查，通过后才在
+    沙箱子进程中运行并回传输出（检查逻辑与资源上限见 app/code_runner.py）。
+
+    返回：{status: blocked|ok|error|timeout, issues, stdout, stderr, duration_ms}
+    """
+    if not body.code.strip():
+        raise HTTPException(status_code=400, detail="代码为空")
+    return code_runner.run_code(body.code)
+
+
+@router.get("/mode")
+def ai_mode(user: User = Depends(get_current_user)):
+    """当前 AI 模式：配置了 LLM_API_KEY 返回 llm，否则 rule-mock。
+
+    供前端进页面时实时查询展示，避免横幅停留在默认提示与实际模式不符。
+    """
+    return {"mode": "llm" if llm_client.is_configured() else "rule-mock"}
 
 
 def _course_locked_for(course, user, db) -> bool:

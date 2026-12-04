@@ -312,6 +312,14 @@ class QAIn(BaseModel):
     session_id: Optional[str] = None
 
 
+class RunCodeIn(BaseModel):
+    """代码运行请求（作业批改内嵌环境）：code 为待运行的 Python 代码。
+
+    长度上限与 code_runner 的静态检查上限保持一致；执行前必过安全检查。
+    """
+    code: str = Field(max_length=6000)
+
+
 class LearningPathIn(BaseModel):
     """AI 学习路径请求：给出目标方向、当前水平与期望周数，由 AI 生成分阶段学习路径（失败时回退规则模拟）。
 
