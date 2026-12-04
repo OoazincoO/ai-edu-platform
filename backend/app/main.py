@@ -6,7 +6,10 @@
 演示数据（种子数据幂等，见 seed.py）。系统包含 admin / teacher /
 student 三种角色，AI 功能经 llm_client 调用大模型、失败时回退规则模拟。
 """
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 import os
 import threading
@@ -16,15 +19,20 @@ from .config import JWT_SECRET_IS_DEFAULT
 from .database import Base, SessionLocal, engine
 from .migrate import ensure_schema
 from .models import User
-from .routers import admin, ai, auth, community, courses, jobs, notifications
+from .routers import admin, ai, auth, community, courses, jobs, notifications, uploads
 from .routers.notifications import generate_notifications_for_user
 from .seed import seed
 
 app = FastAPI(title="智慧教育平台 + AI 学习助手", version="0.2.0")
 
 # 集中挂载各业务路由：每个路由模块自带前缀与权限校验，这里只做注册，不做逻辑
-for r in (auth, courses, jobs, admin, ai, notifications, community):
+for r in (auth, courses, jobs, admin, ai, notifications, community, uploads):
     app.include_router(r.router)
+
+# 上传文件静态服务：backend/uploads 挂到 /api/uploads（在 /api 命名空间内，生产环境走既有转发，不用改 nginx）
+UPLOAD_ROOT = Path(__file__).resolve().parent.parent / "uploads"
+UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
+app.mount("/api/uploads", StaticFiles(directory=str(UPLOAD_ROOT)), name="uploads")
 
 
 @app.on_event("startup")

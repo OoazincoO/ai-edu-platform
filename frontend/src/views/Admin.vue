@@ -169,6 +169,19 @@
           <el-input-number v-if="!courseForm.is_free" v-model="courseForm.price" :min="0" :precision="2" style="margin-left:12px" />
         </el-form-item>
         <el-form-item label="简介"><el-input v-model="courseForm.intro" type="textarea" :rows="3" /></el-form-item>
+        <el-form-item label="封面图">
+          <div class="cover-edit">
+            <img v-if="courseForm.cover_url" :src="courseForm.cover_url" class="cover-preview" alt="课程封面" />
+            <div class="cover-actions">
+              <el-upload action="/api/upload/cover" :headers="uploadHeaders" name="file" :show-file-list="false"
+                accept=".jpg,.jpeg,.png,.webp" :on-success="onCoverSuccess" :on-error="onCoverError">
+                <el-button size="small" type="primary" plain>上传封面</el-button>
+              </el-upload>
+              <el-button v-if="courseForm.cover_url" size="small" link type="danger" @click="courseForm.cover_url = ''">清除</el-button>
+            </div>
+            <el-input v-model="courseForm.cover_url" size="small" placeholder="上传后自动填入，也可以直接粘贴图片 URL" />
+          </div>
+        </el-form-item>
         <el-form-item label="章节">
           <div class="chapters">
             <div v-for="(ch, i) in courseForm.chapters" :key="i" class="ch-row">
@@ -254,7 +267,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi, courseApi, jobApi } from '../api'
 import { useAuthStore } from '../store/auth'
@@ -323,18 +336,34 @@ async function loadUsers() {
 // ---- 课程 ----
 // 课程编辑弹窗显隐与课程表单（id 为空表示新建，chapters 为章节编辑列表）
 const courseVisible = ref(false)
-const courseForm = reactive({ id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', is_free: true, price: 0, intro: '', teacher_id: null, chapters: [] })
+const courseForm = reactive({ id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', is_free: true, price: 0, intro: '', cover_url: '', teacher_id: null, chapters: [] })
+
+// 封面上传请求头：el-upload 走自己的请求通道，不经 axios 拦截器，这里手动带上登录令牌
+const uploadHeaders = computed(() => ({ Authorization: `Bearer ${localStorage.getItem('edu_token') || ''}` }))
+
+// 封面上传成功：把后端返回的地址写入表单，保存课程时随 cover_url 一起提交
+function onCoverSuccess(res) {
+  if (res && res.url) { courseForm.cover_url = res.url; ElMessage.success('封面上传成功') }
+  else ElMessage.error('上传响应异常，请重试')
+}
+
+// 封面上传失败：透出后端给的原因（如格式不支持/超过 5MB/无权限）
+function onCoverError(err) {
+  let msg = '封面上传失败'
+  try { const body = JSON.parse(err.message || '{}'); if (body.detail) msg = body.detail } catch { /* 保持默认提示 */ }
+  ElMessage.error(msg)
+}
 
 // 打开课程弹窗：编辑时先拉课程详情回填已有章节（含 id，保存时后端原地更新保留 id，审计#5），不传则初始化新建表单
 async function openCourse(row) {
   if (row) {
     const detail = await courseApi.detail(row.id)
     Object.assign(courseForm, {
-      id: row.id, title: row.title, category: row.category, tech_system: row.tech_system || '', direction: row.direction || '', level: row.level || '入门', is_free: row.is_free, price: row.price, intro: row.intro || '', teacher_id: row.teacher_id,
+      id: row.id, title: row.title, category: row.category, tech_system: row.tech_system || '', direction: row.direction || '', level: row.level || '入门', is_free: row.is_free, price: row.price, intro: row.intro || '', cover_url: row.cover_url || '', teacher_id: row.teacher_id,
       chapters: (detail.chapters || []).map((ch) => ({ id: ch.id, title: ch.title, sort: ch.sort, duration_minutes: ch.duration_minutes }))
     })
   } else {
-    Object.assign(courseForm, { id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', is_free: true, price: 0, intro: '', teacher_id: teachers.value[0]?.id || null, chapters: [{ title: '', sort: 1, duration_minutes: 0 }] })
+    Object.assign(courseForm, { id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', is_free: true, price: 0, intro: '', cover_url: '', teacher_id: teachers.value[0]?.id || null, chapters: [{ title: '', sort: 1, duration_minutes: 0 }] })
   }
   courseVisible.value = true
 }
@@ -572,5 +601,8 @@ onMounted(() => {
 .user-filter { display: flex; gap: 10px; flex-wrap: wrap; }
 .chapters { width: 100%; max-height: 260px; overflow-y: auto; padding-right: 4px; }
 .ch-row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+.cover-edit { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.cover-preview { width: 200px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid #e8eaf3; }
+.cover-actions { display: flex; gap: 10px; align-items: center; }
 .ch-row .el-input { flex: 1; }
 </style>

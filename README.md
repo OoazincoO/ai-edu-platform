@@ -16,10 +16,10 @@
 | 层 | 技术 |
 |---|---|
 | 前端 | Vue 3 + Vite + Element Plus + ECharts + Pinia（5174 端口） |
-| 后端 | FastAPI + SQLAlchemy + Pydantic（8001 端口，74 个 API 接口，17 张数据表） |
+| 后端 | FastAPI + SQLAlchemy + Pydantic（8001 端口，75 个 API 接口，17 张数据表） |
 | 数据库 | SQLite（默认，首次启动自动建表并自动补齐新列）；连接串可切换 MySQL（未实测） |
 | AI | DeepSeek（OpenAI 兼容协议），大模型增强 + 规则引擎保底双通道 |
-| 测试 | pytest 57 个用例，全部通过 |
+| 测试 | pytest 61 个用例，全部通过 |
 
 ## 快速开始
 
@@ -69,7 +69,7 @@ set LLM_MODEL=deepseek-flash
 
 ```bash
 cd backend
-python -m pytest tests -q     # 57 passed
+python -m pytest tests -q     # 61 passed
 ```
 
 ## 项目说明
