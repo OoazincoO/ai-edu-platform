@@ -97,8 +97,9 @@ onMounted(async () => {
 <style scoped>
 .filter-card { margin-bottom: 14px; }
 .total { color: #606266; margin: 4px 0 12px; }
-.job-card { cursor: pointer; margin-bottom: 12px; }
-.j-title { margin: 0 0 6px; font-size: 16px; }
+.job-card { cursor: pointer; margin-bottom: 12px; transition: transform 0.22s ease, box-shadow 0.22s ease; }
+.job-card:hover { transform: translateY(-3px); }
+.j-title { margin: 0 0 6px; font-size: 16px; font-weight: 600; color: #1f2430; }
 .meta { color: #909399; font-size: 13px; margin: 0; }
 .salary { color: #f56c6c; font-weight: 700; }
 .salary-col { text-align: right; }

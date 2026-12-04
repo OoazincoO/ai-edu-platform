@@ -2,6 +2,7 @@
 <template>
   <div class="login-wrap">
     <el-card class="login-card">
+      <div class="logo-badge"><el-icon :size="26"><Reading /></el-icon></div>
       <h2 class="title">智慧教育平台</h2>
       <p class="sub">理论 · 实训 · 认证课程与实习就业 + AI 学习助手</p>
       <el-tabs v-model="tab" stretch>
@@ -82,9 +83,21 @@ async function doRegister() {
 </script>
 
 <style scoped>
-.login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #1d4ed8 0%, #38bdf8 100%); padding: 16px; }
-.login-card { width: 100%; max-width: 420px; border-radius: 12px; }
-.title { text-align: center; margin: 6px 0 4px; }
+.login-wrap {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background:
+    radial-gradient(720px 420px at 12% 8%, rgba(255, 255, 255, 0.22), transparent 55%),
+    radial-gradient(820px 520px at 88% 92%, rgba(6, 182, 212, 0.35), transparent 55%),
+    linear-gradient(135deg, #3730a3 0%, #4f46e5 46%, #06b6d4 100%);
+}
+.login-card { width: 100%; max-width: 420px; border-radius: 18px; border: none; box-shadow: 0 24px 60px rgba(15, 18, 60, 0.35); }
+.logo-badge {
+  width: 54px; height: 54px; margin: 4px auto 10px; border-radius: 15px;
+  display: flex; align-items: center; justify-content: center; color: #fff;
+  background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%);
+  box-shadow: 0 10px 22px rgba(79, 70, 229, 0.4);
+}
+.title { text-align: center; margin: 6px 0 4px; font-size: 23px; color: #1f2430; }
 .sub { text-align: center; color: #909399; font-size: 13px; margin: 0 0 10px; }
 .full { width: 100%; }
 .tip { margin-top: 14px; }
