@@ -106,6 +106,9 @@
             </div>
           </article>
         </div>
+        <p v-if="filtered.length > 4" class="oc-fold-row">
+          <button class="oc-fold" @click="expanded = !expanded">{{ expanded ? '收起课程' : `展开全部 ${filtered.length} 门课程` }} <span class="oc-chev" :class="{ up: expanded }">›</span></button>
+        </p>
         <p class="oc-note">未购买的付费课只展示公开标题与目录，不下发视频与讲义地址；知识拓扑与小艾答疑同样只引用公开内容。</p>
       </div>
     </section>
@@ -177,7 +180,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { courseApi } from '../api'
 import { coverFor } from '../utils/covers'
@@ -186,8 +189,12 @@ const router = useRouter()
 const courses = ref([])
 // 课程区筛选：全部 / 免费课 / 付费课（按 is_free 过滤真实数据）
 const filter = ref('all')
-const shown = computed(() => courses.value.filter((c) =>
+const filtered = computed(() => courses.value.filter((c) =>
   filter.value === 'all' ? true : filter.value === 'free' ? c.is_free : !c.is_free))
+// 折叠：默认只展示前 4 门，点按钮展开全部；切换筛选时回到折叠态
+const expanded = ref(false)
+watch(filter, () => { expanded.value = false })
+const shown = computed(() => (expanded.value ? filtered.value : filtered.value.slice(0, 4)))
 
 // 示意窗里无封面图课程的渐变兜底（按课程 id 轮换蓝系三色）
 const GRADS = ['linear-gradient(120deg,#0071e3,#0090ff 55%,#64d2ff)', 'linear-gradient(120deg,#0a84ff,#30b0c7 60%,#64d2ff)', 'linear-gradient(120deg,#0040dd,#0071e3 55%,#42a5f5)']
@@ -301,6 +308,11 @@ a { cursor: pointer; }
 .oc-price.free { color: #0b8a3e; }
 .oc-meta { display: flex; gap: 22px; flex-wrap: wrap; border-top: 1px solid #e3e3e6; padding-top: 13px; color: #6e6e73; font-size: 14px; }
 .oc-note { margin: 26px 0 0; color: #86868b; font-size: 13.5px; line-height: 1.7; text-align: left; }
+.oc-fold-row { text-align: center; margin: 26px 0 0; }
+.oc-fold { background: #fff; border: 1px solid #d2d2d7; color: #0066cc; border-radius: 999px; padding: 10px 24px; font-size: 15px; cursor: pointer; transition: all 0.18s ease; }
+.oc-fold:hover { border-color: #0066cc; }
+.oc-chev { display: inline-block; transform: rotate(90deg); transition: transform 0.25s ease; font-weight: 700; }
+.oc-chev.up { transform: rotate(-90deg); }
 @media (max-width: 760px) { .oc-grid { grid-template-columns: 1fr; } .oc-title { font-size: 32px; } }
 
 /* 黑场：编程工坊 */
