@@ -59,12 +59,18 @@ http.interceptors.response.use(
         return http(config)
       }
     }
-    if (status === 401) {
+    if (status === 401 && isAuthCall) {
+      // 登录/注册/续期接口自身的 401 是业务结果（如密码错误），直接提示后端
+      // detail，不清登录态、不跳转——否则在登录页输错密码会毫无反应
+      ElMessage.error(typeof detail === 'string' ? detail : '用户名或密码错误')
+    } else if (status === 401) {
       localStorage.removeItem('edu_token')
       localStorage.removeItem('edu_user')
       if (window.location.pathname !== '/login') {
         ElMessage.error('登录已失效，请重新登录')
         window.location.href = '/login'
+      } else {
+        ElMessage.error(typeof detail === 'string' ? detail : '登录失败，请重试')
       }
     } else if (!error.config?.silent) {
       // silent 请求（如静默拉取尚未生成的评估）不弹全局错误提示，由调用方自行处理

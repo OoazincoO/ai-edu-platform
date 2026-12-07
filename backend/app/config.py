@@ -24,3 +24,8 @@ JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "720"))
 CODE_RUNNER = os.getenv("CODE_RUNNER", "subprocess")
 # 沙箱镜像名（backend/sandbox/Dockerfile 构建），docker 模式专用
 SANDBOX_IMAGE = os.getenv("SANDBOX_IMAGE", "edu-sandbox:latest")
+# 登录失败限流（防暴力破解，login_guard 使用）：同一用户名+IP 在窗口期内
+# 失败达上限即临时锁定，期间登录一律 429；成功登录清零计数
+LOGIN_MAX_FAILURES = int(os.getenv("LOGIN_MAX_FAILURES", "5"))
+LOGIN_WINDOW_SECONDS = int(os.getenv("LOGIN_WINDOW_SECONDS", "600"))
+LOGIN_LOCK_SECONDS = int(os.getenv("LOGIN_LOCK_SECONDS", "600"))

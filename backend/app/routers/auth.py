@@ -9,9 +9,10 @@ PUT /profile、PUT /password、POST /teacher-application（教师身份申请）
 from datetime import datetime
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from .. import login_guard
 from ..config import JWT_SECRET
 from ..database import get_db
 from ..models import User
@@ -51,7 +52,7 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
 
 # 接口：POST /api/auth/login —— 公开接口，无需登录
 @router.post("/login")
-def login(body: LoginIn, db: Session = Depends(get_db)):
+def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     """用户登录并签发访问令牌。
 
     权限：公开（无需登录）。
@@ -59,13 +60,24 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
     返回：access_token（令牌）、token_type=bearer 及当前用户信息 UserOut。
     用户不存在或密码错误统一返回 401（不区分是哪种，避免暴露账号是否存在）；
     账号被禁用（status != 1）返回 403。
+    防暴力破解：同一用户名+来源 IP 短时间多次失败会触发临时锁定，
+    锁定期间一律返回 429（见 app/login_guard.py）。
     """
+    ip = request.client.host if request.client else "unknown"
+    remain = login_guard.locked_seconds(body.username, ip)
+    if remain:
+        minutes = -(-remain // 60)  # 向上取整到分钟
+        raise HTTPException(
+            status_code=429,
+            detail=f"登录失败次数过多，该账号已临时锁定，请 {minutes} 分钟后再试")
     user = db.query(User).filter(User.username == body.username).first()
     if not user or not verify_password(body.password, user.password_hash):
+        login_guard.record_failure(body.username, ip)
         raise HTTPException(status_code=401, detail="用户名或密码错误")
     # 密码校验通过后再查禁用状态，禁用账号即使密码正确也不发令牌
     if user.status != 1:
         raise HTTPException(status_code=403, detail="账号已禁用")
+    login_guard.record_success(body.username, ip)
     return {"access_token": create_token(user), "token_type": "bearer",
             "user": UserOut.model_validate(user)}
 
