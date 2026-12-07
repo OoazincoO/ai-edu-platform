@@ -38,7 +38,7 @@ body {
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #c1c1c6; border-radius: 8px; border: 2px solid #f5f5f7; }
 ::-webkit-scrollbar-track { background: transparent; }
-.page { padding: 20px; max-width: 1200px; margin: 0 auto; width: 100%; }
+.page { padding: 30px 20px 60px; max-width: 1200px; margin: 0 auto; width: 100%; }
 .page h1, .page h2 { letter-spacing: -0.02em; }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 /* 卡片：白底、发丝线边框、无阴影、18px 圆角 */

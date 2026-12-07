@@ -31,6 +31,7 @@
         </el-tab-pane>
       </el-tabs>
     </el-card>
+    <p class="official-link"><a @click="router.push('/official')">先逛逛官网主页 ›</a></p>
   </div>
 </template>
 
@@ -98,4 +99,7 @@ async function doRegister() {
 .sub { text-align: center; color: #86868b; font-size: 13px; margin: 0 0 10px; }
 .full { width: 100%; }
 .tip { margin-top: 14px; }
+.official-link { text-align: center; margin-top: 16px; }
+.official-link a { color: #0066cc; font-size: 14px; cursor: pointer; }
+.official-link a:hover { text-decoration: underline; }
 </style>

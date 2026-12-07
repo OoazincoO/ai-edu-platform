@@ -1,0 +1,295 @@
+<!-- 页面用途：智课方舟官网主页（对外展示，免登录访问）：Apple 式营销页，含主视觉、平台数据、小艾伴学、课程展示、编程工坊、作业考试评估与实习就业区块，数据取自公开课程接口 -->
+<template>
+  <div class="site">
+    <!-- 官网导航：毛玻璃细栏 -->
+    <header class="s-nav">
+      <div class="s-nav-in">
+        <span class="s-brand" @click="scrollTop">
+          <span class="s-badge"><el-icon :size="14"><Reading /></el-icon></span>智课方舟
+        </span>
+        <nav class="s-links">
+          <a @click="go('/courses')">课程</a>
+          <a @click="scrollTo('xiaoai')">小艾伴学</a>
+          <a @click="scrollTo('courses')">精品课</a>
+          <a @click="scrollTo('workshop')">编程工坊</a>
+          <a @click="go('/jobs')">实习就业</a>
+        </nav>
+        <span class="s-actions">
+          <a class="s-login" @click="go('/login')">登录</a>
+          <button class="s-cta" @click="go('/')">进入平台</button>
+        </span>
+      </div>
+    </header>
+
+    <!-- 主视觉 -->
+    <section class="hero">
+      <p class="eyebrow">智课方舟 · AI 在线学习平台</p>
+      <h1 class="hero-title">让每一次学习，<br />都有 AI 陪着走。</h1>
+      <p class="hero-sub">精品课程、随问随答的 AI 伴学小艾、写完就能跑的编程工坊——从学完一章到通过评估，一条路走到底。</p>
+      <div class="hero-ctas">
+        <button class="btn-blue" @click="go('/courses')">开始学习</button>
+        <a class="link-more" @click="scrollTo('xiaoai')">认识小艾 <span class="chev">›</span></a>
+      </div>
+      <!-- 平台界面示意（纯样式绘制） -->
+      <div class="mock-window">
+        <div class="mock-bar"><span class="dot r" /><span class="dot y" /><span class="dot g" /><span class="mock-url">智课方舟 · 课程广场</span></div>
+        <div class="mock-body">
+          <div class="mock-card" v-for="(c, i) in mockCourses" :key="i">
+            <div class="mock-cover" :style="{ background: c.g }">{{ c.t }}</div>
+            <div class="mock-line w70" /><div class="mock-line w45" />
+            <div class="mock-pill">开始学习</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 数据带 -->
+    <section class="band">
+      <div class="stats">
+        <div class="stat"><span class="s-num">9</span><span class="s-label">门精品课程</span></div>
+        <div class="stat"><span class="s-num">32</span><span class="s-label">章图文讲义</span></div>
+        <div class="stat"><span class="s-num">4</span><span class="s-label">项 AI 学习助手</span></div>
+        <div class="stat"><span class="s-num">5</span><span class="s-label">种语言在线运行</span></div>
+      </div>
+    </section>
+
+    <!-- 小艾伴学 -->
+    <section id="xiaoai" class="sec">
+      <div class="sec-in two-col">
+        <div>
+          <h2 class="sec-title">有问题，<br />随时问小艾。</h2>
+          <p class="sec-copy">她住在每个课程页的右下角，讲题先给思路、再给步骤，还能换个讲法、举个例子。付费课没买之前，她绝不剧透——该守的边界，一条不差。</p>
+          <a class="link-more" @click="go('/ai/chat')">去问小艾 <span class="chev">›</span></a>
+        </div>
+        <div class="chat-mock">
+          <div class="bubble me">递归到底怎么理解？</div>
+          <div class="bubble ai">先想俄罗斯套娃：大娃里装着小娃，打开方式都一样，直到最小的那个不用再打开——这就是递归的「出口」。</div>
+          <div class="bubble ai">写成代码分两步：① 先写最小情况直接返回；② 再让函数调用自己、问题规模变小。要我给你一个阶乘的例子吗？</div>
+          <div class="chip-row"><span class="chip">换个讲法</span><span class="chip">给个例子</span><span class="chip">出道题考我</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 精品课程（真实数据） -->
+    <section id="courses" class="sec band-bg">
+      <div class="sec-in">
+        <h2 class="sec-title center">课，门门是精品。</h2>
+        <p class="sec-copy center">免费课直接学，付费课先看目录和评价——没买之前，视频和讲义一个字都不会漏。</p>
+        <div class="course-grid">
+          <div class="course-card" v-for="c in courses" :key="c.id" @click="go(`/courses/${c.id}`)">
+            <img v-if="coverFor(c)" :src="coverFor(c)" class="c-cover" alt="" />
+            <div v-else class="c-cover c-cover-fallback">{{ (c.title || '课').slice(0, 2) }}</div>
+            <h3 class="c-title">{{ c.title }}</h3>
+            <p class="c-meta">{{ c.teacher_name || '平台讲师' }} · 评分 {{ c.rating ?? '—' }}</p>
+            <p class="c-price">{{ c.is_free ? '免费' : '¥' + c.price }}</p>
+          </div>
+        </div>
+        <p class="center"><a class="link-more" @click="go('/courses')">查看全部课程 <span class="chev">›</span></a></p>
+      </div>
+    </section>
+
+    <!-- 编程工坊（黑场） -->
+    <section id="workshop" class="sec dark">
+      <div class="sec-in">
+        <h2 class="sec-title light">代码，写完就能跑。</h2>
+        <p class="sec-copy light-dim">Python、Java、C、C++、JavaScript 五种语言在线运行；AI 帮你改代码，先预览、你点头才落盘；还有一块真的交互终端，input() 也能现场喂。</p>
+        <div class="code-window">
+          <div class="mock-bar dark-bar"><span class="dot r" /><span class="dot y" /><span class="dot g" /><span class="mock-url dim">编程工坊 · main.py</span></div>
+          <pre class="code"><span class="ck">def</span> <span class="cf">fib</span>(n):
+    a, b = 0, 1
+    <span class="ck">for</span> _ <span class="ck">in</span> <span class="cf">range</span>(n):
+        a, b = b, a + b
+    <span class="ck">return</span> a
+
+<span class="cf">print</span>(fib(10))</pre>
+          <p class="code-out">▶ 运行结果：55（0.04 秒）</p>
+        </div>
+        <div class="dark-points">
+          <span>静态安全检查先行</span><span>沙箱限时 3 秒</span><span>AI 改码预览确认</span><span>真终端 PTY</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 作业 · 考试 · 评估 -->
+    <section class="sec band-bg">
+      <div class="sec-in">
+        <h2 class="sec-title center">学完，还要测得明白。</h2>
+        <div class="trio">
+          <div class="trio-card">
+            <h3>作业</h3>
+            <p>老师布置时自选批改方式：AI 自动批改即时出分，或人工批改、AI 只给建议。新作业一发布，通知立刻到。</p>
+          </div>
+          <div class="trio-card">
+            <h3>考试</h3>
+            <p>每章都有章节测试，课程配期末综合考试；交卷即判分，还能逐题复盘错在哪。</p>
+          </div>
+          <div class="trio-card">
+            <h3>知识评估</h3>
+            <p>学完全部章节才能生成：考试、作业、完成度三项加权，给出掌握分数和逐章薄弱点。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 实习就业 -->
+    <section class="sec">
+      <div class="sec-in center">
+        <h2 class="sec-title">学的，最后要落在工作上。</h2>
+        <p class="sec-copy center">岗位实时同步海外远程职位，简历投递全程在平台内跟踪——从第一行代码，到第一份 offer。</p>
+        <button class="btn-blue" @click="go('/jobs')">看看在招岗位</button>
+      </div>
+    </section>
+
+    <!-- 收尾 CTA + 页脚 -->
+    <section class="sec band-bg cta-band">
+      <div class="sec-in center">
+        <h2 class="sec-title">现在，就开始。</h2>
+        <button class="btn-blue big" @click="go('/login')">免费注册</button>
+      </div>
+    </section>
+    <footer class="s-footer">
+      <p>智课方舟 Edu AI Platform · 精品课程 × AI 伴学 × 编程工坊 × 实习就业</p>
+      <p class="f-dim">《基于 Python 的 AI 实践》课程项目 · © 2026 智课方舟</p>
+    </footer>
+  </div>
+</template>
+
+<script setup>
+import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { courseApi } from '../api'
+import { coverFor } from '../utils/covers'
+
+const router = useRouter()
+const courses = ref([])
+
+const mockCourses = [
+  { t: 'Py', g: 'linear-gradient(120deg,#0071e3,#0090ff 55%,#64d2ff)' },
+  { t: 'AI', g: 'linear-gradient(120deg,#5e5ce6,#bf5af2 60%,#ff375f)' },
+  { t: 'HC', g: 'linear-gradient(120deg,#30b0c7,#32ade6 55%,#64d2ff)' }
+]
+
+function go(path) { router.push(path) }
+function scrollTop() { window.scrollTo({ top: 0, behavior: 'smooth' }) }
+function scrollTo(id) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }
+
+// 课程展示用公开接口的真实数据（按评分取前 6 门）；接口不可用时区块留空不报错
+onMounted(async () => {
+  try {
+    const res = await courseApi.list({ sort_by: 'rating', page: 1, size: 6 })
+    courses.value = res.items || []
+  } catch { courses.value = [] }
+})
+</script>
+
+<style scoped>
+.site { background: #fff; color: #1d1d1f; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif; }
+a { cursor: pointer; }
+
+/* 官网导航 */
+.s-nav { position: sticky; top: 0; z-index: 200; background: rgba(251, 251, 253, 0.8); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid #d2d2d7; }
+.s-nav-in { max-width: 1080px; margin: 0 auto; padding: 0 20px; height: 52px; display: flex; align-items: center; gap: 26px; }
+.s-brand { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; cursor: pointer; flex: none; }
+.s-badge { width: 26px; height: 26px; border-radius: 7px; background: #0071e3; color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+.s-links { display: flex; gap: 22px; flex: 1; }
+.s-links a { font-size: 13.5px; color: #333336; }
+.s-links a:hover { color: #0071e3; }
+.s-actions { display: flex; align-items: center; gap: 16px; flex: none; }
+.s-login { font-size: 13.5px; color: #333336; }
+.s-login:hover { color: #0071e3; }
+.s-cta { background: #0071e3; color: #fff; border: none; border-radius: 999px; padding: 6px 14px; font-size: 13.5px; cursor: pointer; }
+.s-cta:hover { background: #0077ed; }
+
+/* 主视觉 */
+.hero { text-align: center; padding: 84px 20px 0; max-width: 1080px; margin: 0 auto; }
+.eyebrow { color: #0071e3; font-weight: 600; font-size: 15px; margin: 0 0 14px; }
+.hero-title { font-size: clamp(40px, 6.4vw, 68px); font-weight: 700; letter-spacing: -0.028em; line-height: 1.06; margin: 0 0 20px; }
+.hero-sub { font-size: clamp(16px, 2vw, 19.5px); color: #6e6e73; line-height: 1.55; max-width: 660px; margin: 0 auto 30px; }
+.hero-ctas { display: flex; gap: 22px; justify-content: center; align-items: center; margin-bottom: 56px; }
+.btn-blue { background: #0071e3; color: #fff; border: none; border-radius: 999px; padding: 12px 26px; font-size: 15.5px; font-weight: 500; cursor: pointer; }
+.btn-blue:hover { background: #0077ed; }
+.btn-blue.big { padding: 14px 34px; font-size: 17px; }
+.link-more { color: #0066cc; font-size: 15.5px; }
+.link-more:hover { text-decoration: underline; }
+.chev { font-weight: 600; }
+
+/* 界面示意窗 */
+.mock-window { border: 1px solid #e3e3e6; border-bottom: none; border-radius: 20px 20px 0 0; overflow: hidden; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.10); text-align: left; }
+.mock-bar { display: flex; align-items: center; gap: 7px; background: #f5f5f7; padding: 11px 14px; border-bottom: 1px solid #e3e3e6; }
+.dot { width: 11px; height: 11px; border-radius: 999px; display: inline-block; }
+.dot.r { background: #ff5f57; } .dot.y { background: #febc2e; } .dot.g { background: #28c840; }
+.mock-url { margin-left: 10px; font-size: 12.5px; color: #86868b; }
+.mock-body { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; padding: 22px; background: #fff; }
+.mock-card { border: 1px solid #e3e3e6; border-radius: 16px; padding: 12px; }
+.mock-cover { height: 92px; border-radius: 12px; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; letter-spacing: 2px; margin-bottom: 12px; }
+.mock-line { height: 9px; border-radius: 5px; background: #e8e8ed; margin-bottom: 8px; }
+.mock-line.w70 { width: 70%; } .mock-line.w45 { width: 45%; }
+.mock-pill { display: inline-block; margin-top: 4px; background: #0071e3; color: #fff; font-size: 12px; padding: 5px 12px; border-radius: 999px; }
+
+/* 数据带与区块 */
+.band { background: #f5f5f7; padding: 44px 20px; }
+.stats { max-width: 1080px; margin: 0 auto; display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.stat { display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 120px; }
+.s-num { font-size: 44px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.s-label { color: #6e6e73; font-size: 14px; margin-top: 4px; }
+.sec { padding: 96px 20px; }
+.sec-in { max-width: 1080px; margin: 0 auto; }
+.sec-in.center, .center { text-align: center; }
+.band-bg { background: #f5f5f7; }
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
+.sec-title { font-size: clamp(30px, 4.4vw, 46px); font-weight: 700; letter-spacing: -0.024em; line-height: 1.12; margin: 0 0 18px; }
+.sec-copy { font-size: 17px; color: #6e6e73; line-height: 1.6; margin: 0 0 20px; }
+.sec-copy.center { max-width: 620px; margin-left: auto; margin-right: auto; }
+
+/* 小艾对话示意 */
+.chat-mock { background: #f5f5f7; border-radius: 22px; padding: 22px; display: flex; flex-direction: column; gap: 10px; }
+.bubble { max-width: 85%; padding: 11px 15px; border-radius: 18px; font-size: 14.5px; line-height: 1.55; }
+.bubble.me { background: #0071e3; color: #fff; align-self: flex-end; border-bottom-right-radius: 5px; }
+.bubble.ai { background: #fff; color: #1d1d1f; align-self: flex-start; border-bottom-left-radius: 5px; }
+.chip-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.chip { border: 1px solid #d2d2d7; background: #fff; color: #0071e3; border-radius: 999px; padding: 4px 11px; font-size: 12.5px; }
+
+/* 课程卡 */
+.course-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; margin: 34px 0 26px; text-align: left; }
+.course-card { background: #fff; border-radius: 20px; padding: 16px; cursor: pointer; transition: transform 0.22s ease; }
+.course-card:hover { transform: translateY(-4px); }
+.c-cover { width: 100%; height: 150px; object-fit: cover; border-radius: 14px; display: block; margin-bottom: 12px; }
+.c-cover-fallback { background: linear-gradient(120deg, #0071e3, #0090ff 55%, #64d2ff); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 700; letter-spacing: 3px; }
+.c-title { margin: 0 0 6px; font-size: 16.5px; font-weight: 600; }
+.c-meta { margin: 0 0 6px; color: #86868b; font-size: 13.5px; }
+.c-price { margin: 0; font-weight: 600; color: #0071e3; }
+
+/* 黑场：编程工坊 */
+.dark { background: #000; }
+.sec-title.light { color: #f5f5f7; }
+.sec-copy.light-dim { color: #a1a1a6; max-width: 680px; }
+.code-window { background: #1d1d1f; border-radius: 18px; overflow: hidden; margin-top: 30px; }
+.dark-bar { background: #2d2d2f; border-bottom: 1px solid #3a3a3c; }
+.mock-url.dim { color: #a1a1a6; }
+.code { margin: 0; padding: 22px 24px 6px; color: #f5f5f7; font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 14px; line-height: 1.65; overflow-x: auto; }
+.ck { color: #ff7ab6; } .cf { color: #82aaff; }
+.code-out { margin: 0; padding: 10px 24px 20px; color: #30d158; font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 13.5px; }
+.dark-points { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+.dark-points span { border: 1px solid #3a3a3c; color: #f5f5f7; border-radius: 999px; padding: 6px 14px; font-size: 13.5px; }
+
+/* 三卡 */
+.trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 36px; text-align: left; }
+.trio-card { background: #fff; border-radius: 20px; padding: 26px; }
+.trio-card h3 { margin: 0 0 10px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+.trio-card p { margin: 0; color: #6e6e73; font-size: 14.5px; line-height: 1.65; }
+
+.cta-band { padding: 80px 20px; }
+.s-footer { background: #f5f5f7; border-top: 1px solid #d2d2d7; padding: 26px 20px 34px; text-align: center; }
+.s-footer p { margin: 0 0 6px; font-size: 12.5px; color: #6e6e73; }
+.s-footer .f-dim { color: #86868b; }
+
+@media (max-width: 860px) {
+  .s-links { display: none; }
+  .hero { padding-top: 56px; }
+  .mock-body { grid-template-columns: 1fr; }
+  .mock-card:nth-child(n+2) { display: none; }
+  .two-col { grid-template-columns: 1fr; gap: 30px; }
+  .trio { grid-template-columns: 1fr; }
+  .sec { padding: 64px 16px; }
+}
+</style>

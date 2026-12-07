@@ -17,7 +17,8 @@
         <div class="stat"><span class="stat-num">{{ stats.learners }}</span><span class="stat-label">人次在学</span></div>
         <div class="stat"><span class="stat-num">{{ stats.jobs }}</span><span class="stat-label">个在招岗位</span></div>
         <div class="stat"><span class="stat-num">4</span><span class="stat-label">项 AI 助手功能</span></div>
-      </div>
+      <p class="official-link"><a @click="router.push('/official')">看看官网主页 ›</a></p>
+    </div>
     </section>
 
     <!-- 精选课程：按评分取前 4 门，卡片样式与课程广场一致 -->
@@ -136,37 +137,42 @@ onMounted(load)
 </script>
 
 <style scoped>
-.home { padding-top: 14px; }
+.home { padding-top: 20px; }
 .hero {
-  border-radius: 24px;
-  padding: 52px 40px 40px;
+  border-radius: 28px;
+  padding: 76px 40px 56px;
   color: #1d1d1f;
   background: #fff;
   border: 1px solid #e3e3e6;
   box-shadow: none;
-  margin-bottom: 26px;
+  margin-bottom: 34px;
+  text-align: center;
 }
-.hero-title { margin: 0 0 10px; font-size: 42px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; }
-.hero-sub { margin: 0 0 26px; font-size: 16.5px; color: #6e6e73; opacity: 1; }
-.hero-search { display: flex; gap: 10px; max-width: 560px; }
+.hero-title { margin: 0 0 14px; font-size: 54px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.08; }
+.hero-sub { margin: 0 auto 30px; font-size: 18px; color: #6e6e73; opacity: 1; max-width: 640px; line-height: 1.5; }
+.hero-search { display: flex; gap: 10px; max-width: 560px; margin: 0 auto; }
+.hero-search :deep(.el-input__wrapper) { border-radius: 999px; padding-left: 18px; }
 .hero-search .el-input { flex: 1; }
 .hero-btn {
   background: #0071e3; color: #fff; border: none; font-weight: 600;
   border-radius: 999px; padding: 0 24px; box-shadow: none;
 }
 .hero-btn:hover { background: #0077ed; color: #fff; }
-.hero-stats { display: flex; gap: 38px; margin-top: 28px; flex-wrap: wrap; }
-.stat { display: flex; flex-direction: column; }
+.hero-stats { display: flex; gap: 56px; margin-top: 40px; flex-wrap: wrap; justify-content: center; }
+.stat { display: flex; flex-direction: column; align-items: center; }
 .stat-num { font-size: 28px; font-weight: 700; line-height: 1.15; color: #1d1d1f; letter-spacing: -0.01em; }
 .stat-label { font-size: 12.5px; color: #86868b; opacity: 1; }
-.block { margin-bottom: 26px; }
+.official-link { margin-top: 26px; }
+.official-link a { color: #0066cc; font-size: 14.5px; cursor: pointer; }
+.official-link a:hover { text-decoration: underline; }
+.block { margin-bottom: 42px; }
 .block-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.block-title { margin: 0; font-size: 22px; font-weight: 700; color: #1d1d1f; letter-spacing: -0.015em; }
+.block-title { margin: 0; font-size: 27px; font-weight: 700; color: #1d1d1f; letter-spacing: -0.02em; }
 .more-btn { color: #0071e3; font-weight: 500; }
 .course-card { cursor: pointer; transition: transform 0.22s ease; }
 .course-card:hover { transform: translateY(-4px); }
-.cover { height: 140px; border-radius: 10px; background: linear-gradient(120deg, #0071e3 0%, #0090ff 52%, #64d2ff 100%); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 700; letter-spacing: 4px; margin-bottom: 12px; box-shadow: none; border-radius: 14px; }
-.cover-img { width: 100%; height: 140px; object-fit: cover; border-radius: 10px; margin-bottom: 12px; display: block; }
+.cover { height: 140px; border-radius: 18px; background: linear-gradient(120deg, #0071e3 0%, #0090ff 52%, #64d2ff 100%); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 700; letter-spacing: 4px; margin-bottom: 12px; box-shadow: none; border-radius: 18px; }
+.cover-img { width: 100%; height: 140px; object-fit: cover; border-radius: 18px; margin-bottom: 12px; display: block; }
 .c-title { margin: 0 0 8px; font-size: 16px; font-weight: 600; color: #1d1d1f; }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .meta { color: #86868b; font-size: 13px; margin: 0 0 6px; }
