@@ -322,6 +322,19 @@ class QAPost(Base):
     course = relationship("Course")  # 关联课程对象，用于展示课程名
 
 
+class CodeSnippet(Base):
+    """AI 编程工坊的代码片段：学生在工坊里写的代码按账号保存，随时载入继续改。
+    只属于本人，他人不可见（接口层按 user_id 隔离，越权统一 404）。"""
+    __tablename__ = "edu_code_snippet"
+    id = Column(Integer, primary_key=True)  # 主键
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False, index=True)  # 片段所有者
+    title = Column(String(100), nullable=False)  # 片段标题（保存时学生自取）
+    language = Column(String(20), nullable=False, default="Python")  # 编程语言
+    code = Column(Text, nullable=False)  # 代码正文
+    created_at = Column(DateTime, default=now)  # 创建时间
+    updated_at = Column(DateTime, default=now, onupdate=now)  # 最近修改时间
+
+
 class CourseTopology(Base):
     """课程知识拓扑缓存：拓扑图由课程内容（章节标题 + 讲义要点）生成，
     内容哈希不变时直接复用缓存，老师改了章节或讲义才重新生成。"""

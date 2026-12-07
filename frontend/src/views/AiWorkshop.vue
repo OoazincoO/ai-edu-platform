@@ -22,6 +22,14 @@
               </span>
             </div>
           </template>
+          <div class="snippet-bar">
+            <el-button type="primary" plain :loading="saving" @click="saveCode">保存代码</el-button>
+            <el-select v-model="pickedId" clearable placeholder="我的代码片段" style="width:240px" @change="onPickSnippet">
+              <el-option v-for="s in snippets" :key="s.id" :label="`${s.title}（${s.language}）`" :value="s.id" />
+            </el-select>
+            <el-button v-if="pickedId" type="danger" plain @click="deletePicked">删除片段</el-button>
+            <span v-if="currentTitle" class="meta">当前片段：{{ currentTitle }}</span>
+          </div>
           <CodeEditor v-model="code" :language="language" />
           <div v-if="runResult" class="run-box">
             <div class="run-head">
@@ -66,7 +74,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { aiApi } from '../api'
 import { fetchAiMode } from '../utils/aiMode'
 import CodeEditor from '../components/CodeEditor.vue'
@@ -79,8 +87,15 @@ const SAMPLES = {
   'C++': '#include <iostream>\n#include <vector>\nusing namespace std;\n\nint main() {\n    vector<int> nums = {2, 7, 11, 15};\n    int target = 9;\n    for (int i = 0; i < (int)nums.size(); i++) {\n        for (int j = i + 1; j < (int)nums.size(); j++) {\n            if (nums[i] + nums[j] == target) {\n                cout << i << ", " << j << endl;\n            }\n        }\n    }\n    return 0;\n}\n',
   JavaScript: 'function twoSum(nums, target) {\n  const seen = new Map();\n  for (let i = 0; i < nums.length; i++) {\n    if (seen.has(target - nums[i])) {\n      return [seen.get(target - nums[i]), i];\n    }\n    seen.set(nums[i], i);\n  }\n  return [];\n}\n\nconsole.log(twoSum([2, 7, 11, 15], 9));\n'
 }
-// 快捷指令示例，点一下填入指令框
-const presets = ['给关键步骤加上中文注释', '把这段代码改得更简洁', '加上输入校验和异常处理', '把循环改成递归写法']
+// 快捷指令示例（按语言给，点一下填入指令框）：每种语言挑它最典型的改法
+const PRESETS = {
+  Python: ['给关键步骤加上中文注释', '改成列表推导式的写法', '加上输入校验和异常处理', '把循环改成递归写法'],
+  Java: ['给关键步骤加上中文注释', '把循环改成 Stream 写法', '加上输入校验和异常处理', '把重复代码抽成一个方法'],
+  C: ['给关键步骤加上中文注释', '改成指针实现的写法', '加上边界检查', '把这段逻辑拆成一个函数'],
+  'C++': ['给关键步骤加上中文注释', '改用 STL 容器和算法', '加上边界检查', '把重复代码抽成一个函数'],
+  JavaScript: ['给关键步骤加上中文注释', '改成箭头函数和解构的写法', '加上输入校验和异常处理', '把回调改成 async/await']
+}
+const presets = computed(() => PRESETS[language.value] || PRESETS.Python)
 
 const source = ref('rule-mock')
 const language = ref('Python')
@@ -90,6 +105,13 @@ const editing = ref(false)
 const proposal = ref(null)
 const running = ref(false)
 const runResult = ref(null)
+// 代码保存：片段列表、当前载入的片段、下拉里选中的片段
+const snippets = ref([])
+const currentId = ref(null)
+const currentTitle = ref('')
+const pickedId = ref(null)
+const saving = ref(false)
+let loadingSnippet = false
 
 const runStatusText = computed(() => ({
   blocked: '安全检查未通过，未执行',
@@ -100,11 +122,73 @@ const runStatusText = computed(() => ({
   unavailable: '该语言环境未在服务器安装'
 }[runResult.value?.status] || ''))
 
-// 切换语言时载入该语言示例（已有内容先确认，避免误覆盖学生代码）
+// 切换语言时载入该语言示例；从片段载入触发的语言切换不走这里（会把片段冲掉）
 function loadSample() {
+  if (loadingSnippet) return
   code.value = SAMPLES[language.value]
   runResult.value = null
   proposal.value = null
+  currentId.value = null
+  currentTitle.value = ''
+  pickedId.value = null
+}
+
+// 拉取当前账号保存的片段列表
+async function loadSnippets() {
+  try { snippets.value = await aiApi.snippets() } catch { snippets.value = [] }
+}
+
+// 保存代码：载入过片段就覆盖保存它，没载入过就先问个标题新建
+async function saveCode() {
+  if (!code.value.trim()) { ElMessage.warning('编辑器里还没有代码'); return }
+  saving.value = true
+  try {
+    if (currentId.value) {
+      await aiApi.updateSnippet(currentId.value, { title: currentTitle.value, language: language.value, code: code.value })
+      ElMessage.success(`已保存到片段「${currentTitle.value}」`)
+    } else {
+      const { value } = await ElMessageBox.prompt('给这段代码起个名字', '保存代码', {
+        confirmButtonText: '保存', cancelButtonText: '取消',
+        inputValue: `${language.value} 代码`, inputPattern: /\S+/, inputErrorMessage: '标题不能为空'
+      })
+      const created = await aiApi.createSnippet({ title: value.trim(), language: language.value, code: code.value })
+      currentId.value = created.id
+      currentTitle.value = created.title
+      pickedId.value = created.id
+      ElMessage.success(`已保存为片段「${created.title}」`)
+    }
+    loadSnippets()
+  } catch { /* 用户取消输入时静默 */ } finally {
+    saving.value = false
+  }
+}
+
+// 从下拉选中片段：载入它的语言与代码（语言切换要绕开示例载入逻辑）
+function onPickSnippet(id) {
+  const s = snippets.value.find((x) => x.id === id)
+  if (!s) return
+  loadingSnippet = true
+  language.value = s.language
+  code.value = s.code
+  loadingSnippet = false
+  currentId.value = s.id
+  currentTitle.value = s.title
+  runResult.value = null
+  proposal.value = null
+}
+
+// 删除下拉里选中的片段
+async function deletePicked() {
+  const s = snippets.value.find((x) => x.id === pickedId.value)
+  if (!s) return
+  try {
+    await ElMessageBox.confirm(`确定删除片段「${s.title}」吗？删了就找不回来了。`, '删除片段', { type: 'warning' })
+  } catch { return }
+  await aiApi.deleteSnippet(s.id)
+  if (currentId.value === s.id) { currentId.value = null; currentTitle.value = '' }
+  pickedId.value = null
+  loadSnippets()
+  ElMessage.success('已删除')
 }
 
 // 让 AI 改码：拿到修改预览与说明，先不应用，等学生确认
@@ -144,11 +228,15 @@ async function runCode() {
   }
 }
 
-onMounted(() => { fetchAiMode().then((m) => { if (m) source.value = m }) })
+onMounted(() => {
+  fetchAiMode().then((m) => { if (m) source.value = m })
+  loadSnippets()
+})
 </script>
 
 <style scoped>
 .card-head { display: flex; align-items: center; justify-content: space-between; }
+.snippet-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .chips { margin: 8px 0 10px; display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { cursor: pointer; }
 .proposal { margin-top: 14px; border-top: 1px dashed #e5e7eb; padding-top: 12px; }

@@ -26,10 +26,12 @@ from sqlalchemy.orm import Session
 
 from .. import code_runner, llm_client
 from ..database import get_db
-from ..models import (AIChatLog, Course, CourseTopology, GradeRecord,
-                      InterviewRecord, Job, LearnRecord, Teacher, User)
+from ..models import (AIChatLog, CodeSnippet, Course, CourseTopology,
+                      GradeRecord, InterviewRecord, Job, LearnRecord, Teacher,
+                      User)
 from ..schemas import (CodeEditIn, GradeIn, GradeRecordOut, InterviewAnswerIn,
-                       InterviewStartIn, LearningPathIn, QAIn, RunCodeIn)
+                       InterviewStartIn, LearningPathIn, QAIn, RunCodeIn,
+                       SnippetIn)
 from ..security import get_current_user, require_roles
 
 router = APIRouter(prefix="/api/ai", tags=["AI学习助手"])
@@ -86,6 +88,66 @@ def code_edit(body: CodeEditIn, user: User = Depends(get_current_user)):
             "explanation": "当前为规则模拟模式（未配置大模型 Key），不具备改码能力，"
                            "代码未做任何修改；配置 LLM_API_KEY 后即可使用 AI 改码。",
             "source": "rule-mock"}
+
+
+def _snippet_out(snippet: CodeSnippet) -> dict:
+    """代码片段的统一出参形状。"""
+    return {"id": snippet.id, "title": snippet.title,
+            "language": snippet.language, "code": snippet.code,
+            "updated_at": snippet.updated_at.isoformat() if snippet.updated_at else None}
+
+
+@router.post("/snippets")
+def create_snippet(body: SnippetIn, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """保存一段代码到当前账号名下（AI 编程工坊的保存功能）。"""
+    snippet = CodeSnippet(user_id=user.id, title=body.title.strip(),
+                          language=body.language, code=body.code)
+    db.add(snippet)
+    db.commit()
+    db.refresh(snippet)
+    return _snippet_out(snippet)
+
+
+@router.get("/snippets")
+def list_snippets(user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """列出当前账号保存的全部代码片段（按最近修改倒序，含代码正文，前端直接载入）。"""
+    rows = (db.query(CodeSnippet).filter(CodeSnippet.user_id == user.id)
+            .order_by(CodeSnippet.updated_at.desc(), CodeSnippet.id.desc()).all())
+    return [_snippet_out(s) for s in rows]
+
+
+@router.put("/snippets/{snippet_id}")
+def update_snippet(snippet_id: int, body: SnippetIn,
+                   user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """覆盖保存已有片段；不是自己的片段统一 404，不泄露存在性。"""
+    snippet = (db.query(CodeSnippet)
+               .filter(CodeSnippet.id == snippet_id,
+                       CodeSnippet.user_id == user.id).first())
+    if not snippet:
+        raise HTTPException(status_code=404, detail="代码片段不存在")
+    snippet.title = body.title.strip()
+    snippet.language = body.language
+    snippet.code = body.code
+    db.commit()
+    db.refresh(snippet)
+    return _snippet_out(snippet)
+
+
+@router.delete("/snippets/{snippet_id}")
+def delete_snippet(snippet_id: int, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """删除自己的代码片段；不是自己的统一 404。"""
+    snippet = (db.query(CodeSnippet)
+               .filter(CodeSnippet.id == snippet_id,
+                       CodeSnippet.user_id == user.id).first())
+    if not snippet:
+        raise HTTPException(status_code=404, detail="代码片段不存在")
+    db.delete(snippet)
+    db.commit()
+    return {"deleted": True}
 
 
 @router.get("/mode")

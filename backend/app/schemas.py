@@ -322,6 +322,13 @@ class RunCodeIn(BaseModel):
     language: Literal["Python", "Java", "C", "C++", "JavaScript"] = "Python"
 
 
+class SnippetIn(BaseModel):
+    """代码片段保存请求（AI 编程工坊）：标题 + 语言 + 代码正文。"""
+    title: str = Field(min_length=1, max_length=100)
+    language: Literal["Python", "Java", "C", "C++", "JavaScript"] = "Python"
+    code: str = Field(max_length=6000)
+
+
 class CodeEditIn(BaseModel):
     """AI 改码请求（AI 编程工坊）：当前代码 + 语言 + 修改指令。
 
