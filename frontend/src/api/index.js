@@ -54,6 +54,7 @@ const AI_TIMEOUT = 120000
 export const aiApi = {
   mode: () => http.get('/ai/mode'),
   runCode: (code, language) => http.post('/ai/run-code', { code, language }, { timeout: AI_TIMEOUT }),
+  codeEdit: (data) => http.post('/ai/code-edit', data, { timeout: AI_TIMEOUT }),
   qa: (data) => http.post('/ai/qa', data, { timeout: AI_TIMEOUT }),
   qaSessions: () => http.get('/ai/qa/sessions'),
   qaSessionDetail: (sessionId) => http.get(`/ai/qa/sessions/${sessionId}`),

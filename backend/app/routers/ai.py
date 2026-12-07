@@ -28,7 +28,7 @@ from .. import code_runner, llm_client
 from ..database import get_db
 from ..models import (AIChatLog, Course, CourseTopology, GradeRecord,
                       InterviewRecord, Job, LearnRecord, Teacher, User)
-from ..schemas import (GradeIn, GradeRecordOut, InterviewAnswerIn,
+from ..schemas import (CodeEditIn, GradeIn, GradeRecordOut, InterviewAnswerIn,
                        InterviewStartIn, LearningPathIn, QAIn, RunCodeIn)
 from ..security import get_current_user, require_roles
 
@@ -55,6 +55,37 @@ def run_student_code(body: RunCodeIn, user: User = Depends(get_current_user)):
     if not body.code.strip():
         raise HTTPException(status_code=400, detail="代码为空")
     return code_runner.run_code(body.code, body.language)
+
+
+@router.post("/code-edit")
+def code_edit(body: CodeEditIn, user: User = Depends(get_current_user)):
+    """AI 改码（AI 编程工坊）：按学生的自然语言指令修改代码。
+
+    返回 {code 修改后完整代码, explanation 改动说明, source}；前端先预览、
+    学生点「应用」才写进编辑器。无 Key/调用失败时如实降级：原样返回代码
+    并说明规则模式不具备改码能力，绝不假装改过。改后的代码要运行仍走
+    /ai/run-code 的安全检查与沙箱，不新增风险面。
+    """
+    if not body.code.strip():
+        raise HTTPException(status_code=400, detail="代码为空")
+    prompt = (
+        f"你是一名编程导师，正在帮学生修改一段 {body.language} 代码。\n"
+        f"学生的修改要求：{body.instruction}\n"
+        f"原代码：\n{body.code}\n"
+        "请按要求修改代码，只做必要的改动，保持编程语言与整体结构不变，"
+        "不要添加与要求无关的功能。\n"
+        '严格返回 JSON：{"code": "修改后的完整代码", '
+        '"explanation": "用中文简要说明改了什么"}'
+    )
+    result = _llm(prompt, {"code": "str", "explanation": "str"})
+    if result and isinstance(result.get("code"), str) and result["code"].strip():
+        return {"code": result["code"],
+                "explanation": str(result.get("explanation") or "已按要求修改代码。"),
+                "source": "llm"}
+    return {"code": body.code,
+            "explanation": "当前为规则模拟模式（未配置大模型 Key），不具备改码能力，"
+                           "代码未做任何修改；配置 LLM_API_KEY 后即可使用 AI 改码。",
+            "source": "rule-mock"}
 
 
 @router.get("/mode")

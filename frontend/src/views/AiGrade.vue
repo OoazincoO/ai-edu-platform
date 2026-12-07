@@ -108,6 +108,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { aiApi, courseApi } from '../api'
 import { useAuthStore } from '../store/auth'
+import { fetchAiMode } from '../utils/aiMode'
 
 // 登录状态：教师/管理员额外能看学生批改记录区
 const auth = useAuthStore()
@@ -223,6 +224,7 @@ function viewHistory(h) {
 
 // 页面挂载时加载课程选项、我的批改历史；教师/管理员再加载学生批改记录
 onMounted(async () => {
+  fetchAiMode().then((m) => { if (m) source.value = m })
   const res = await courseApi.list({ size: 100 })
   courses.value = res.items
   await loadHistory()

@@ -21,6 +21,7 @@
           <el-menu-item index="/ai/path">学习路径推荐</el-menu-item>
           <el-menu-item v-if="!auth.canManage" index="/ai/grade">作业自动批改</el-menu-item>
           <el-menu-item v-if="auth.canManage" index="/ai/grade">批改记录</el-menu-item>
+          <el-menu-item index="/ai/workshop">AI 编程工坊</el-menu-item>
           <el-menu-item index="/ai/report">学习报告</el-menu-item>
           <el-menu-item index="/ai/interview">数字人 AI 面试</el-menu-item>
         </el-sub-menu>

@@ -47,10 +47,11 @@
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { aiApi, courseApi } from '../api'
+import { fetchAiMode } from '../utils/aiMode'
 
 // 路由跳转对象，用于进入课程详情与我的学习
 const router = useRouter()
@@ -62,6 +63,9 @@ const result = ref(null)
 const loading = ref(false)
 // 后端回答来源标记：llm 真实大模型 / rule-mock 规则模拟，用于顶部模式提示
 const source = ref('rule-mock')
+
+// 进页面先向后端确认真实 AI 模式，避免横幅默认停在 rule-mock 与实际不符
+onMounted(() => { fetchAiMode().then((m) => { if (m) source.value = m }) })
 
 // 生成学习路径：校验目标非空后提交表单，并用返回结果更新来源标记
 async function generate() {

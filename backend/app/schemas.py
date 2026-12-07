@@ -322,6 +322,16 @@ class RunCodeIn(BaseModel):
     language: Literal["Python", "Java", "C", "C++", "JavaScript"] = "Python"
 
 
+class CodeEditIn(BaseModel):
+    """AI 改码请求（AI 编程工坊）：当前代码 + 语言 + 修改指令。
+
+    返回修改后的完整代码与改动说明，前端预览确认后才应用到编辑器。
+    """
+    code: str = Field(max_length=6000)
+    language: Literal["Python", "Java", "C", "C++", "JavaScript"] = "Python"
+    instruction: str = Field(min_length=1, max_length=500)
+
+
 class LearningPathIn(BaseModel):
     """AI 学习路径请求：给出目标方向、当前水平与期望周数，由 AI 生成分阶段学习路径（失败时回退规则模拟）。
 

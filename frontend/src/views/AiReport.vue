@@ -59,6 +59,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import * as echarts from 'echarts'
 import { ElMessage } from 'element-plus'
 import { aiApi } from '../api'
+import { fetchAiMode } from '../utils/aiMode'
 
 // 报告周期：week 本周 / month 本月
 const period = ref('week')
@@ -174,6 +175,7 @@ async function load() {
 
 // 页面挂载时注册窗口尺寸监听并加载报告
 onMounted(() => {
+  fetchAiMode().then((m) => { if (m) source.value = m })
   window.addEventListener('resize', onResize)
   load()
 })

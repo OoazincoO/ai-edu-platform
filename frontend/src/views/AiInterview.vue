@@ -151,6 +151,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { aiApi, jobApi } from '../api'
+import { fetchAiMode } from '../utils/aiMode'
 
 // 当前路由，用于读取从职位详情带入的 job_id 参数
 const route = useRoute()
@@ -375,7 +376,7 @@ function resetToStart() {
 }
 
 // 页面挂载时加载职位列表与面试历史
-onMounted(() => { loadJobs(); loadHistory() })
+onMounted(() => { fetchAiMode().then((m) => { if (m) source.value = m }); loadJobs(); loadHistory() })
 // 页面卸载时停止朗读，避免离开页面后仍在播报
 onBeforeUnmount(stopSpeaking)
 </script>
