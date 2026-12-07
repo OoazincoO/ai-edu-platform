@@ -21,7 +21,6 @@ const routes = [
       { path: 'admin/teacher-applications', name: 'teacher-applications', component: () => import('../views/TeacherApplications.vue'), meta: { title: '教师申请', adminOnly: true } },
       { path: 'ai/chat', name: 'ai-chat', component: () => import('../views/AiChat.vue'), meta: { title: '智能答疑' } },
       { path: 'ai/path', name: 'ai-path', component: () => import('../views/AiPath.vue'), meta: { title: '学习路径推荐' } },
-      { path: 'ai/grade', name: 'ai-grade', component: () => import('../views/AiGrade.vue'), meta: { title: '作业自动批改' } },
       { path: 'ai/workshop', name: 'ai-workshop', component: () => import('../views/AiWorkshop.vue'), meta: { title: 'AI 编程工坊' } },
       { path: 'ai/report', name: 'ai-report', component: () => import('../views/AiReport.vue'), meta: { title: '学习报告' } },
       { path: 'ai/interview', name: 'ai-interview', component: () => import('../views/AiInterview.vue'), meta: { title: '数字人 AI 面试' } },

@@ -105,7 +105,6 @@ const stats = reactive({ courses: 0, learners: 0, jobs: 0 })
 const aiEntries = computed(() => [
   { path: '/ai/chat', name: '智能答疑', desc: '有问题随时问', icon: 'ChatDotRound' },
   { path: '/ai/path', name: '学习路径推荐', desc: '按目标排路线', icon: 'Compass' },
-  { path: '/ai/grade', name: auth.canManage ? '批改记录' : '作业自动批改', desc: auth.canManage ? '查看学生的批改情况' : '提交即出反馈', icon: 'EditPen' },
   { path: '/ai/report', name: '学习报告', desc: '进度一目了然', icon: 'DataAnalysis' },
   { path: '/ai/interview', name: '数字人 AI 面试', desc: '模拟真实面试', icon: 'VideoCamera' }
 ])

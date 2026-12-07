@@ -21,6 +21,7 @@ _ADDS = [
     ("edu_user", "role_apply_at", "DATETIME", None),  # 教师身份申请时间
     ("edu_course_chapter", "video_url", "VARCHAR(500)", None),  # 章节视频地址
     ("edu_course_chapter", "doc_url", "VARCHAR(500)", None),  # 章节文档地址
+    ("edu_assignment", "grading_mode", "VARCHAR(20) NOT NULL DEFAULT 'manual'", None),  # 作业批改方式 ai/manual
     ("edu_job", "source", "VARCHAR(20) NOT NULL DEFAULT 'local'", None),  # 岗位来源 local/remotive
     ("edu_job", "external_id", "VARCHAR(64)", None),  # 外部岗位标识（同步去重）
     ("edu_job", "external_url", "VARCHAR(500)", None),  # 外部岗位原文链接

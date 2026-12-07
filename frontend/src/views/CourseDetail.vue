@@ -43,7 +43,7 @@
         </el-row>
       </el-card>
 
-      <el-card v-if="chapters.length" class="block">
+      <el-card v-if="chapters.length && learnRecord" class="block">
         <h3>学习进度</h3>
         <div class="progress-flex">
           <div class="topo">
@@ -73,7 +73,7 @@
               </g>
             </svg>
             <p class="meta">{{ progressSummary }}</p>
-            <p v-if="graphLayout" class="meta">{{ contentLocked ? '付费未购：知识拓扑仅按公开的章节目录生成，付费成功后将按讲义内容细化。' : `知识拓扑按本课章节与讲义要点自动生成（${topoSource === 'llm' ? '大模型提炼' : '规则生成'}）：节点是知识点、颜色对应章节学习状态，箭头表示前置关系——先学箭头尾、再学箭头头。` }}</p>
+            <p v-if="graphLayout" class="meta">知识拓扑与课程目录同步：一个章节一个节点，颜色对应章节学习状态，箭头表示先后顺序——先学箭头尾、再学箭头头。</p>
           </div>
           <div class="reco">
             <h4>学习进度推荐</h4>

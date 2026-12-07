@@ -362,6 +362,7 @@ class Assignment(Base):
     content = Column(Text)  # 作业要求说明
     deadline = Column(DateTime, nullable=True)  # 截止时间，可空（不限期）
     total_score = Column(Integer, default=100)  # 满分
+    grading_mode = Column(String(20), default="manual")  # 批改方式：ai AI 自动批改（提交即落分）/ manual 教师手动批改
     status = Column(Integer, default=1)  # 1 发布 / 0 草稿（学生不可见）
     created_at = Column(DateTime, default=now)  # 发布时间
 

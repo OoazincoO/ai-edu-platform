@@ -460,6 +460,7 @@ class AssignmentIn(BaseModel):
     content: Optional[str] = None
     deadline: Optional[datetime] = None
     total_score: int = 100
+    grading_mode: str = "manual"
     status: int = 1
 
 

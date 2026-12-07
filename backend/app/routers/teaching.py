@@ -7,7 +7,7 @@
 
 含三块能力：
 1. 课程作业：教师布置 → 学生提交（迟交标记）→ 教师批改（可调 AI 批改
-   给建议分与评语，复用 /api/ai/grade 的同一套批改引擎，教师终审落分）。
+   给建议分与评语，复用 AI 批改引擎（原 AI 学习助手批改功能已并入本模块），教师终审落分）。
 2. 课程考试：教师组卷（单选/多选/判断，客观题）→ 学生作答 → 自动判分；
    题目答案不下发给未交卷学生。
 3. 课程知识评估：学生学完全部章节后，AI 依据其考试、作业与完成数据
@@ -75,6 +75,7 @@ def assignment_out(db: Session, a: Assignment, user: User) -> dict:
         "course_title": (db.get(Course, a.course_id).title if db.get(Course, a.course_id) else None),
         "title": a.title, "content": a.content,
         "deadline": a.deadline, "total_score": a.total_score,
+        "grading_mode": a.grading_mode or "manual",
         "status": a.status, "created_by": a.created_by,
         "created_at": a.created_at,
     }
@@ -111,9 +112,12 @@ def create_assignment(body: AssignmentIn, user: User = Depends(get_current_user)
     assert_course_owner(db, user, course)
     if user.role == "student":
         raise HTTPException(status_code=403, detail="学生不能布置作业")
+    if body.grading_mode not in ("ai", "manual"):
+        raise HTTPException(status_code=400, detail="批改方式只能是 ai（AI 自动批改）或 manual（教师手动批改）")
     a = Assignment(course_id=body.course_id, created_by=user.id, title=body.title,
                    content=body.content, deadline=body.deadline,
-                   total_score=body.total_score or 100, status=body.status)
+                   total_score=body.total_score or 100, status=body.status,
+                   grading_mode=body.grading_mode)
     db.add(a)
     db.commit()
     db.refresh(a)
@@ -162,7 +166,10 @@ def update_assignment(aid: int, body: AssignmentIn,
     assert_course_owner(db, user, get_course_or_404(db, a.course_id))
     if user.role == "student":
         raise HTTPException(status_code=403, detail="学生不能修改作业")
+    if body.grading_mode not in ("ai", "manual"):
+        raise HTTPException(status_code=400, detail="批改方式只能是 ai（AI 自动批改）或 manual（教师手动批改）")
     a.title = body.title
+    a.grading_mode = body.grading_mode
     a.content = body.content
     a.deadline = body.deadline
     a.total_score = body.total_score or 100
@@ -229,6 +236,18 @@ def submit_assignment(aid: int, body: AssignmentSubmitIn,
         db.add(sub)
     db.commit()
     db.refresh(sub)
+    # AI 自动批改模式：提交即调批改引擎落分（教师之后仍可终审改分）
+    if (a.grading_mode or "manual") == "ai":
+        try:
+            sug = _ai_suggest(db, user, a, sub.content or "")
+            sub.score = sug["suggested_score"]
+            sub.comment = sug["comment"]
+            sub.status = "已批改"
+            sub.graded_at = datetime.now()
+            db.commit()
+            db.refresh(sub)
+        except Exception:
+            db.rollback()  # 自动批改失败不连累提交本身，留待教师手动批改
     sub.user = user
     return submission_out(sub)
 
@@ -278,16 +297,11 @@ def grade_submission(sid: int, body: GradeSubmissionIn,
     return submission_out(sub)
 
 
-@router.post("/submissions/{sid}/ai-grade", response_model=dict)
-def ai_grade_submission(sid: int, user: User = Depends(get_current_user),
-                        db: Session = Depends(get_db)):
-    """AI 自动批改（融合 AI 学习助手的批改引擎）：给出建议分与评语，
-    不直接落分——教师确认或修改后走 grade 接口终审。"""
-    sub, a = get_submission_for_grading(db, user, sid)
-    content = sub.content or ""
-    language = "Python" if re.search(r"\bdef |import |print\(|for .* in ", content) else "文本"
+def _ai_suggest(db: Session, user: User, a: Assignment, content: str) -> dict:
+    """调批改引擎给建议分与评语（引擎即原 AI 作业批改，现归作业及考试模块）。"""
+    language = "Python" if re.search(r"\bdef |import |print\(|for .* in ", content or "") else "文本"
     result = ai_grade_route(
-        GradeIn(problem=f"{a.title}\n{a.content or ''}", code=content,
+        GradeIn(problem=f"{a.title}\n{a.content or ''}", code=content or "",
                 language=language, course_id=a.course_id),
         user=user, db=db)
     total100 = int(result.get("total") or 0)
@@ -298,13 +312,23 @@ def ai_grade_submission(sid: int, user: User = Depends(get_current_user),
         comment_parts.append("主要问题：" + "；".join(str(i) for i in issues[:3]))
     suggestions = result.get("suggestions") or []
     if suggestions:
-        comment_parts.append("改进建议：" + "；".join(str(s) for s in suggestions[:2]))
+        comment_parts.append("改进建议：" + "；".join(str(sg) for sg in suggestions[:2]))
     return {
         "suggested_score": suggested,
         "comment": "\n".join(p for p in comment_parts if p),
         "source": result.get("source", "rule-mock"),
         "raw_total": total100,
     }
+
+
+@router.post("/submissions/{sid}/ai-grade", response_model=dict)
+def ai_grade_submission(sid: int, user: User = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    """AI 批改建议（手动批改模式下教师索要）：给出建议分与评语，
+    不直接落分——教师确认或修改后走 grade 接口终审。"""
+    sub, a = get_submission_for_grading(db, user, sid)
+    return _ai_suggest(db, user, a, sub.content or "")
+
 
 
 # ---------------- 课程考试 ----------------

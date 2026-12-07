@@ -14,6 +14,7 @@
         <el-table :data="filteredAssignments" v-loading="loading" stripe>
           <el-table-column prop="title" label="作业" min-width="160" />
           <el-table-column prop="course_title" label="课程" min-width="130" />
+          <el-table-column label="批改方式" width="118"><template #default="{ row }"><el-tag size="small" :type="row.grading_mode === 'ai' ? 'success' : 'info'">{{ row.grading_mode === 'ai' ? 'AI 自动批改' : '教师手动批改' }}</el-tag></template></el-table-column>
           <el-table-column label="截止" width="170"><template #default="{ row }">{{ fmtTime(row.deadline) || '不限期' }}</template></el-table-column>
           <el-table-column label="提交/批改" width="110"><template #default="{ row }">{{ row.submission_count || 0 }} / {{ row.graded_count || 0 }}</template></el-table-column>
           <el-table-column label="状态" width="80"><template #default="{ row }">{{ row.status === 1 ? '已发布' : '草稿' }}</template></el-table-column>
@@ -52,6 +53,7 @@
         <el-table :data="filteredAssignments" v-loading="loading" stripe>
           <el-table-column prop="title" label="作业" min-width="160" />
           <el-table-column prop="course_title" label="课程" min-width="130" />
+          <el-table-column label="批改方式" width="118"><template #default="{ row }"><el-tag size="small" :type="row.grading_mode === 'ai' ? 'success' : 'info'">{{ row.grading_mode === 'ai' ? 'AI 自动批改' : '教师手动批改' }}</el-tag></template></el-table-column>
           <el-table-column label="截止" width="170"><template #default="{ row }">{{ fmtTime(row.deadline) || '不限期' }}</template></el-table-column>
           <el-table-column label="我的状态" width="150">
             <template #default="{ row }">
@@ -118,6 +120,10 @@
         <el-form-item label="要求"><el-input v-model="assignEditor.form.content" type="textarea" :rows="4" /></el-form-item>
         <el-form-item label="截止"><el-date-picker v-model="assignEditor.form.deadline" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" style="width:100%" /></el-form-item>
         <el-form-item label="满分"><el-input-number v-model="assignEditor.form.total_score" :min="1" :max="1000" /></el-form-item>
+        <el-form-item label="批改方式">
+          <el-radio-group v-model="assignEditor.form.grading_mode"><el-radio :value="'ai'">AI 自动批改</el-radio><el-radio :value="'manual'">教师手动批改</el-radio></el-radio-group>
+          <p class="hint">AI 自动批改：学生提交后立即由 AI 打分，教师可再终审改分；教师手动批改：提交后等教师打分，批改时可向 AI 索要建议分。</p>
+        </el-form-item>
         <el-form-item label="状态"><el-radio-group v-model="assignEditor.form.status"><el-radio :value="1">发布</el-radio><el-radio :value="0">草稿</el-radio></el-radio-group></el-form-item>
       </el-form>
       <template #footer><el-button @click="assignEditor.visible = false">取消</el-button><el-button type="primary" @click="saveAssign">保存</el-button></template>
@@ -135,8 +141,10 @@
     </el-dialog>
     <el-dialog v-model="gradeDialog.visible" title="批改作业" width="min(640px, 94vw)">
       <p class="sub-content">{{ gradeDialog.sub?.content }}</p>
+      <el-alert v-if="subsDialog.assignment?.grading_mode === 'ai'" type="success" :closable="false" style="margin-bottom:10px"
+        title="这份作业是 AI 自动批改：分数与评语已由 AI 给出，你可以直接改分终审。" />
       <el-form label-width="76px">
-        <el-form-item label="AI 批改">
+        <el-form-item v-if="subsDialog.assignment?.grading_mode !== 'ai'" label="AI 批改">
           <el-button :loading="gradeDialog.aiLoading" @click="runAiGrade">AI 自动批改（给建议）</el-button>
           <el-tag v-if="gradeDialog.source" size="small" :type="gradeDialog.source === 'llm' ? 'success' : 'info'">{{ gradeDialog.source === 'llm' ? '真实大模型' : '规则模拟' }}</el-tag>
         </el-form-item>
@@ -258,8 +266,8 @@ async function loadAll() {
 const assignEditor = reactive({ visible: false, form: {} })
 function openAssignEditor(row) {
   assignEditor.form = row
-    ? { id: row.id, course_id: row.course_id, title: row.title, content: row.content || '', deadline: row.deadline || null, total_score: row.total_score || 100, status: row.status }
-    : { course_id: courseOptions.value[0]?.id, title: '', content: '', deadline: null, total_score: 100, status: 1 }
+    ? { id: row.id, course_id: row.course_id, title: row.title, content: row.content || '', deadline: row.deadline || null, total_score: row.total_score || 100, status: row.status, grading_mode: row.grading_mode || 'manual' }
+    : { course_id: courseOptions.value[0]?.id, title: '', content: '', deadline: null, total_score: 100, status: 1, grading_mode: 'manual' }
   assignEditor.visible = true
 }
 async function saveAssign() {
@@ -376,8 +384,8 @@ async function openSubmit(row) {
 }
 async function saveSubmit() {
   try {
-    await teachingApi.submitAssignment(submitDialog.aid, { content: submitDialog.content, attachment_url: submitDialog.attachment_url || null })
-    ElMessage.success('已提交')
+    const res = await teachingApi.submitAssignment(submitDialog.aid, { content: submitDialog.content, attachment_url: submitDialog.attachment_url || null })
+    ElMessage.success(res?.status === '已批改' ? '已提交，AI 已自动批改，去列表看分数' : '已提交')
     submitDialog.visible = false
     loadAll()
   } catch (e) { ElMessage.error(errMsg(e)) }
