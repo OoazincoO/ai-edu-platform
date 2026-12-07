@@ -382,6 +382,20 @@ def update_course(course_id: int, body: CourseIn, db: Session = Depends(get_db),
                 db.add(CourseChapter(course_id=c.id, title=ch.title, sort=ch.sort,
                                      duration_minutes=ch.duration_minutes,
                                      video_url=ch.video_url, doc_url=ch.doc_url))
+        removed_ids = [oid for oid in existing if oid not in keep_ids]
+        if removed_ids:
+            # 先清引用再删章节：MySQL 强制外键约束，引用没清就删会触发 1451；
+            # SQLite 默认不强制外键所以旧顺序没暴露，切换 MySQL 后必须先清
+            (db.query(LearnRecord)
+             .filter(LearnRecord.course_id == c.id,
+                     LearnRecord.last_chapter_id.in_(removed_ids))
+             .update({LearnRecord.last_chapter_id: None},
+                     synchronize_session=False))
+            (db.query(ChapterCompletion)
+             .filter(ChapterCompletion.course_id == c.id,
+                     ChapterCompletion.chapter_id.in_(removed_ids))
+             .delete(synchronize_session=False))
+            db.flush()
         for oid, obj in existing.items():
             if oid not in keep_ids:
                 db.delete(obj)
