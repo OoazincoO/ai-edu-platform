@@ -33,6 +33,9 @@
                 <el-button>上传 .py / .txt 文件</el-button>
               </el-upload>
               <span v-if="fileName" class="meta" style="margin-left:8px">已读取：{{ fileName }}</span>
+              <el-select v-model="snippetPick" placeholder="从编程工坊导入" style="width:210px; margin-left:12px" @change="importSnippet">
+                <el-option v-for="s in snippets" :key="s.id" :label="`${s.title}（${s.language}）`" :value="s.id" />
+              </el-select>
               <el-button :loading="running" style="margin-left:12px" @click="runCode">运行代码</el-button>
               <el-button type="primary" :loading="loading" style="margin-left:12px" @click="submit">开始批改</el-button>
             </el-form-item>
@@ -121,6 +124,20 @@ const form = reactive({
 })
 // 关联课程下拉选项
 const courses = ref([])
+// 从编程工坊导入：当前账号在工坊里保存的代码片段与下拉选中项
+const snippets = ref([])
+const snippetPick = ref(null)
+
+// 选中工坊片段后把代码与语言带进批改表单（语言跟着片段走，省得再手选）
+function importSnippet(id) {
+  const s = snippets.value.find((x) => x.id === id)
+  if (!s) return
+  form.code = s.code
+  form.language = s.language
+  fileName.value = ''
+  runResult.value = null
+  ElMessage.success(`已导入工坊片段「${s.title}」`)
+}
 // 我的批改历史与（教师/管理员可见的）学生批改记录
 const history = ref([])
 const records = ref([])
@@ -225,6 +242,9 @@ function viewHistory(h) {
 // 页面挂载时加载课程选项、我的批改历史；教师/管理员再加载学生批改记录
 onMounted(async () => {
   fetchAiMode().then((m) => { if (m) source.value = m })
+  if (!auth.canManage) {
+    aiApi.snippets().then((list) => { snippets.value = list }).catch(() => {})
+  }
   const res = await courseApi.list({ size: 100 })
   courses.value = res.items
   await loadHistory()
