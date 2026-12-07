@@ -83,21 +83,30 @@
       </div>
     </section>
 
-    <!-- 精品课程（真实数据） -->
-    <section id="courses" class="sec band-bg">
+    <!-- 精品课程（真实数据，样式按选定稿：大标题 + 筛选胶囊 + 浅灰大卡） -->
+    <section id="courses" class="sec oc-sec">
       <div class="sec-in">
-        <h2 class="sec-title center">课，门门是精品。</h2>
-        <p class="sec-copy center">免费课直接学，付费课先看目录和评价——没买之前，视频和讲义一个字都不会漏。</p>
-        <div class="course-grid">
-          <div class="course-card" v-for="c in courses" :key="c.id" @click="go(`/courses/${c.id}`)">
-            <img v-if="coverFor(c)" :src="coverFor(c)" class="c-cover" alt="" />
-            <div v-else class="c-cover c-cover-fallback">{{ (c.title || '课').slice(0, 2) }}</div>
-            <h3 class="c-title">{{ c.title }}</h3>
-            <p class="c-meta">{{ c.teacher_name || '平台讲师' }} · 评分 {{ c.rating ?? '—' }}</p>
-            <p class="c-price">{{ c.is_free ? '免费' : '¥' + c.price }}</p>
-          </div>
+        <h2 class="oc-title">好课，不需要找。</h2>
+        <p class="oc-sub">{{ courses.length }} 门课程、32 个章节，视频与讲义一章一份、配套齐全。<br />进度与目录实时同步，学到哪儿一目了然。</p>
+        <div class="oc-pills">
+          <button class="oc-pill" :class="{ on: filter === 'all' }" @click="filter = 'all'">全部</button>
+          <button class="oc-pill" :class="{ on: filter === 'free' }" @click="filter = 'free'">免费课</button>
+          <button class="oc-pill" :class="{ on: filter === 'paid' }" @click="filter = 'paid'">付费课</button>
         </div>
-        <p class="center"><a class="link-more" @click="go('/courses')">查看全部课程 <span class="chev">›</span></a></p>
+        <div class="oc-grid">
+          <article class="oc-card" v-for="c in shown" :key="c.id" @click="go(`/courses/${c.id}`)">
+            <p class="oc-eye">{{ c.direction || c.category || '精品课程' }}</p>
+            <h3 class="oc-name">{{ c.title }}</h3>
+            <p class="oc-desc">{{ c.intro }}</p>
+            <p class="oc-price" :class="{ free: c.is_free }">{{ c.is_free ? '免费' : '¥' + c.price }}</p>
+            <div class="oc-meta">
+              <span>{{ c.teacher_name || '平台讲师' }}</span>
+              <span>评分 {{ c.rating ?? '—' }}</span>
+              <span>{{ c.learner_count ?? 0 }} 人在学</span>
+            </div>
+          </article>
+        </div>
+        <p class="oc-note">未购买的付费课只展示公开标题与目录，不下发视频与讲义地址；知识拓扑与小艾答疑同样只引用公开内容。</p>
       </div>
     </section>
 
@@ -168,13 +177,17 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { courseApi } from '../api'
 import { coverFor } from '../utils/covers'
 
 const router = useRouter()
 const courses = ref([])
+// 课程区筛选：全部 / 免费课 / 付费课（按 is_free 过滤真实数据）
+const filter = ref('all')
+const shown = computed(() => courses.value.filter((c) =>
+  filter.value === 'all' ? true : filter.value === 'free' ? c.is_free : !c.is_free))
 
 // 示意窗里无封面图课程的渐变兜底（按课程 id 轮换蓝系三色）
 const GRADS = ['linear-gradient(120deg,#0071e3,#0090ff 55%,#64d2ff)', 'linear-gradient(120deg,#0a84ff,#30b0c7 60%,#64d2ff)', 'linear-gradient(120deg,#0040dd,#0071e3 55%,#42a5f5)']
@@ -184,10 +197,10 @@ function go(path) { router.push(path) }
 function scrollTop() { window.scrollTo({ top: 0, behavior: 'smooth' }) }
 function scrollTo(id) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }
 
-// 课程展示用公开接口的真实数据（按评分取前 6 门）；接口不可用时区块留空不报错
+// 课程展示用公开接口的真实数据（按评分排序、拉全量以便免费/付费筛选）；接口不可用时区块留空不报错
 onMounted(async () => {
   try {
-    const res = await courseApi.list({ sort_by: 'rating', page: 1, size: 6 })
+    const res = await courseApi.list({ sort_by: 'rating', page: 1, size: 100 })
     courses.value = res.items || []
   } catch { courses.value = [] }
 })
@@ -271,15 +284,24 @@ a { cursor: pointer; }
 .chip-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .chip { border: 1px solid #d2d2d7; background: #fff; color: #0071e3; border-radius: 999px; padding: 4px 11px; font-size: 12.5px; }
 
-/* 课程卡 */
-.course-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; margin: 34px 0 26px; text-align: left; }
-.course-card { background: #fff; border-radius: 20px; padding: 16px; cursor: pointer; transition: transform 0.22s ease; }
-.course-card:hover { transform: translateY(-4px); }
-.c-cover { width: 100%; height: 150px; object-fit: cover; border-radius: 14px; display: block; margin-bottom: 12px; }
-.c-cover-fallback { background: linear-gradient(120deg, #0071e3, #0090ff 55%, #64d2ff); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 700; letter-spacing: 3px; }
-.c-title { margin: 0 0 6px; font-size: 16.5px; font-weight: 600; }
-.c-meta { margin: 0 0 6px; color: #86868b; font-size: 13.5px; }
-.c-price { margin: 0; font-weight: 600; color: #0071e3; }
+/* 课程区（选定稿样式）：白底大标题、黑胶囊筛选、浅灰大卡 */
+.oc-sec { background: #fff; }
+.oc-title { margin: 0 0 14px; text-align: center; font-size: 40px; font-weight: 800; letter-spacing: -0.01em; color: #1d1d1f; }
+.oc-sub { margin: 0 auto 26px; text-align: center; color: #6e6e73; font-size: 17px; line-height: 1.6; }
+.oc-pills { display: flex; justify-content: center; gap: 10px; margin-bottom: 30px; }
+.oc-pill { border: 1px solid #d2d2d7; background: #fff; color: #1d1d1f; border-radius: 999px; padding: 9px 26px; font-size: 15.5px; cursor: pointer; transition: all 0.18s ease; }
+.oc-pill.on { background: #1d1d1f; border-color: #1d1d1f; color: #fff; }
+.oc-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; text-align: left; }
+.oc-card { background: #f5f5f7; border-radius: 24px; padding: 26px 28px 20px; cursor: pointer; transition: transform 0.22s ease; }
+.oc-card:hover { transform: translateY(-4px); }
+.oc-eye { margin: 0 0 8px; color: #0071e3; font-size: 14px; font-weight: 700; }
+.oc-name { margin: 0 0 10px; font-size: 25px; font-weight: 800; letter-spacing: -0.01em; color: #1d1d1f; }
+.oc-desc { margin: 0 0 14px; color: #6e6e73; font-size: 15px; line-height: 1.65; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.oc-price { margin: 0 0 14px; font-size: 17px; font-weight: 700; color: #1d1d1f; }
+.oc-price.free { color: #0b8a3e; }
+.oc-meta { display: flex; gap: 22px; flex-wrap: wrap; border-top: 1px solid #e3e3e6; padding-top: 13px; color: #6e6e73; font-size: 14px; }
+.oc-note { margin: 26px 0 0; color: #86868b; font-size: 13.5px; line-height: 1.7; text-align: left; }
+@media (max-width: 760px) { .oc-grid { grid-template-columns: 1fr; } .oc-title { font-size: 32px; } }
 
 /* 黑场：编程工坊 */
 .dark { background: #000; }
