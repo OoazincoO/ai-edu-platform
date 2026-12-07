@@ -30,6 +30,8 @@
               <el-button size="large" type="primary" plain @click="router.push({ path: '/ai/chat', query: { course_id: id } })">向 AI 提问</el-button>
               <el-button v-if="hasTeachAccess" size="large" type="success" plain @click="router.push({ path: '/teaching', query: { course_id: id } })">{{ teachLabel }}</el-button>
               <el-button v-else-if="auth.isLoggedIn && course && !course.is_free" size="large" type="success" plain disabled>本课作业与考试（购买后开放）</el-button>
+              <el-button v-if="hasTeachAccess" size="large" type="warning" plain @click="router.push({ path: '/teaching', query: { course_id: id, tab: 'assess' } })">课程知识评估<template v-if="assessScore !== null">（已评估 {{ assessScore }} 分）</template></el-button>
+              <el-button v-else-if="auth.isLoggedIn && course && !course.is_free" size="large" type="warning" plain disabled>课程知识评估（购买后开放）</el-button>
             </div>
           </el-col>
           <el-col :xs="24" :sm="8">
@@ -218,6 +220,7 @@ const hasTeachAccess = computed(() => {
 // 本课作业与考试数量（跳转通道按钮文案；拉不到时只显示入口名）
 const teachCounts = ref(null)
 const teachExams = ref([])
+const assessScore = ref(null)
 // 章节测试映射：考试标题「第N章章节测试：…」→ 章节序号对应的考试 id（章节行按钮直达用）
 const chapterExamMap = computed(() => {
   const map = {}
@@ -233,6 +236,12 @@ async function loadTeachCounts() {
   try {
     const [as, es] = await Promise.all([teachingApi.listAssignments(), teachingApi.listExams()])
     teachExams.value = (es.items || []).filter((x) => x.course_id === id)
+    if (auth.user?.role === 'student') {
+      try {
+        const as = await teachingApi.getAssessment(id)
+        if (as && typeof as.mastery_score === 'number') assessScore.value = as.mastery_score
+      } catch { /* 尚未生成评估，按钮不带分数 */ }
+    }
     teachCounts.value = {
       a: (as.items || []).filter((x) => x.course_id === id).length,
       e: teachExams.value.length,

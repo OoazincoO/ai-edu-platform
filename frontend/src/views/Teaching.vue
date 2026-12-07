@@ -243,6 +243,14 @@ const filterCourseName = computed(() => {
 })
 const auth = useAuthStore()
 const tab = ref(auth.canManage ? 't-assign' : 's-assign')
+// 从课程页/通知跳转时按 tab 参数定位页签（assign/exam/assess）
+{
+  const want = route.query.tab
+  const map = auth.canManage
+    ? { assign: 't-assign', exam: 't-exam' }
+    : { assign: 's-assign', exam: 's-exam', assess: 's-assess' }
+  if (want && map[want]) tab.value = map[want]
+}
 const loading = ref(false)
 const assignments = ref([])
 const exams = ref([])

@@ -87,6 +87,8 @@ async function onItemClick(n) {
   await markRead(n)
   if (n.related_type === 'course' && n.related_id) router.push(`/courses/${n.related_id}`)
   else if (n.related_type === 'job' && n.related_id) router.push(`/jobs/${n.related_id}`)
+  else if (n.related_type === 'assignment' && n.related_id) router.push({ path: '/teaching', query: { course_id: n.related_id, tab: 'assign' } })
+  else if (n.related_type === 'exam' && n.related_id) router.push({ path: '/teaching', query: { course_id: n.related_id, tab: 'exam' } })
 }
 
 // 全部标为已读：调接口后本地把当前列表全部置为已读并清零未读数

@@ -24,7 +24,8 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import (Assignment, AssignmentSubmission, ChapterCompletion,
                       Course, CourseAssessment, CourseChapter, CourseOrder,
-                      Exam, ExamAttempt, ExamQuestion, LearnRecord, User)
+                      Exam, ExamAttempt, ExamQuestion, LearnRecord,
+                      Notification, User)
 from ..schemas import (AssignmentIn, AssignmentSubmitIn, ExamIn, ExamSubmitIn,
                        GradeIn, GradeSubmissionIn)
 from ..security import get_current_user
@@ -42,6 +43,31 @@ def enrolled_course_ids(db: Session, user: User) -> set:
     ids |= {o.course_id for o in db.query(CourseOrder).filter(
         CourseOrder.user_id == user.id, CourseOrder.status == "已支付")}
     return ids
+
+
+def _notify_course_students(db: Session, course: Course, kind: str, item_title: str):
+    """新作业/新考试发布时，通知本课全部参加学生（学习记录 ∪ 已支付订单）。
+
+    kind 取 assignment / exam，前端点击通知按 related_type 跳到
+    「作业及考试」对应页签；related_id 存课程 id。同标题未读通知去重。
+    只 flush 不 commit，随调用方事务一起提交。
+    """
+    uids = {r.user_id for r in db.query(LearnRecord).filter(LearnRecord.course_id == course.id)}
+    uids |= {o.user_id for o in db.query(CourseOrder).filter(
+        CourseOrder.course_id == course.id, CourseOrder.status == "已支付")}
+    label = "作业" if kind == "assignment" else "考试"
+    title = f"新{label}：{item_title}"
+    content = f"课程《{course.title}》发布了新{label}「{item_title}」，请到「作业及考试」查看。"
+    for uid in uids:
+        exists = (db.query(Notification)
+                  .filter(Notification.user_id == uid, Notification.type == "课程更新",
+                          Notification.title == title, Notification.is_read == False)  # noqa: E712
+                  .first())
+        if exists:
+            continue
+        db.add(Notification(user_id=uid, type="课程更新", title=title, content=content,
+                            related_type=kind, related_id=course.id))
+    db.flush()
 
 
 def visible_course_ids(db: Session, user: User):
@@ -119,6 +145,8 @@ def create_assignment(body: AssignmentIn, user: User = Depends(get_current_user)
                    total_score=body.total_score or 100, status=body.status,
                    grading_mode=body.grading_mode)
     db.add(a)
+    if a.status == 1:
+        _notify_course_students(db, course, "assignment", a.title)
     db.commit()
     db.refresh(a)
     return assignment_out(db, a, user)
@@ -163,9 +191,11 @@ def update_assignment(aid: int, body: AssignmentIn,
                       user: User = Depends(get_current_user),
                       db: Session = Depends(get_db)):
     a = get_assignment_or_404(db, aid)
-    assert_course_owner(db, user, get_course_or_404(db, a.course_id))
+    course = get_course_or_404(db, a.course_id)
+    assert_course_owner(db, user, course)
     if user.role == "student":
         raise HTTPException(status_code=403, detail="学生不能修改作业")
+    was_status = a.status
     if body.grading_mode not in ("ai", "manual"):
         raise HTTPException(status_code=400, detail="批改方式只能是 ai（AI 自动批改）或 manual（教师手动批改）")
     a.title = body.title
@@ -174,6 +204,8 @@ def update_assignment(aid: int, body: AssignmentIn,
     a.deadline = body.deadline
     a.total_score = body.total_score or 100
     a.status = body.status
+    if was_status != 1 and a.status == 1:
+        _notify_course_students(db, course, "assignment", a.title)
     db.commit()
     db.refresh(a)
     return assignment_out(db, a, user)
@@ -420,6 +452,8 @@ def create_exam(body: ExamIn, user: User = Depends(get_current_user),
     db.flush()
     for qd in qdefs:
         db.add(ExamQuestion(exam_id=e.id, **qd))
+    if e.status == 1:
+        _notify_course_students(db, course, "exam", e.title)
     db.commit()
     db.refresh(e)
     return exam_out(db, e, user, with_answers=True)
@@ -459,14 +493,18 @@ def get_exam(eid: int, user: User = Depends(get_current_user),
 def update_exam(eid: int, body: ExamIn, user: User = Depends(get_current_user),
                 db: Session = Depends(get_db)):
     e = get_exam_or_404(db, eid)
-    assert_course_owner(db, user, get_course_or_404(db, e.course_id))
+    course = get_course_or_404(db, e.course_id)
+    assert_course_owner(db, user, course)
     if user.role == "student":
         raise HTTPException(status_code=403, detail="学生不能修改考试")
+    was_status = e.status
     qdefs = validate_questions(body.questions)
     e.title = body.title
     e.description = body.description
     e.duration_minutes = body.duration_minutes or 0
     e.status = body.status
+    if was_status != 1 and e.status == 1:
+        _notify_course_students(db, course, "exam", e.title)
     db.query(ExamQuestion).filter(ExamQuestion.exam_id == e.id).delete()
     for qd in qdefs:
         db.add(ExamQuestion(exam_id=e.id, **qd))
