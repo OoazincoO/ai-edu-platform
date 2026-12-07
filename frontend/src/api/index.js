@@ -95,6 +95,29 @@ export const communityApi = {
 }
 
 // 后台管理接口：讲师与用户管理、重置密码、课程与职位上下架、订单状态与职位申请审核
+// 作业及考试模块接口（独立模块）：作业布置/提交/批改（含 AI 批改建议）、考试组卷/作答/成绩、课程知识评估
+export const teachingApi = {
+  listAssignments: (params) => http.get('/teaching/assignments', { params }),
+  createAssignment: (data) => http.post('/teaching/assignments', data),
+  updateAssignment: (id, data) => http.put(`/teaching/assignments/${id}`, data),
+  removeAssignment: (id) => http.delete(`/teaching/assignments/${id}`),
+  assignmentDetail: (id) => http.get(`/teaching/assignments/${id}`),
+  submitAssignment: (id, data) => http.post(`/teaching/assignments/${id}/submit`, data),
+  listSubmissions: (id) => http.get(`/teaching/assignments/${id}/submissions`),
+  gradeSubmission: (sid, data) => http.post(`/teaching/submissions/${sid}/grade`, data),
+  aiGradeSubmission: (sid) => http.post(`/teaching/submissions/${sid}/ai-grade`, {}, { timeout: AI_TIMEOUT }),
+  listExams: (params) => http.get('/teaching/exams', { params }),
+  createExam: (data) => http.post('/teaching/exams', data),
+  updateExam: (id, data) => http.put(`/teaching/exams/${id}`, data),
+  removeExam: (id) => http.delete(`/teaching/exams/${id}`),
+  examDetail: (id) => http.get(`/teaching/exams/${id}`),
+  submitExam: (id, data) => http.post(`/teaching/exams/${id}/submit`, data),
+  myResult: (id) => http.get(`/teaching/exams/${id}/my-result`),
+  listAttempts: (id) => http.get(`/teaching/exams/${id}/attempts`),
+  generateAssessment: (courseId) => http.post(`/teaching/courses/${courseId}/assessment`, {}, { timeout: AI_TIMEOUT }),
+  getAssessment: (courseId) => http.get(`/teaching/courses/${courseId}/assessment`)
+}
+
 export const adminApi = {
   listTeachers: () => http.get('/admin/teachers'),
   createTeacher: (data) => http.post('/admin/teachers', data),

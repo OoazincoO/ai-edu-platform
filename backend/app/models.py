@@ -213,6 +213,10 @@ class Job(Base):
     requirements = Column(Text)  # 任职要求
     status = Column(Integer, default=1)  # 1 上架 / 0 下架
     created_by = Column(Integer, ForeignKey("edu_user.id"), nullable=True)  # 发布者账号：教师归属校验依据（审计#20），历史数据可空（仅 admin 可改）
+    source = Column(String(20), default="local")  # 数据来源: local 本地发布 / remotive 实时同步
+    external_id = Column(String(64), nullable=True)  # 外部岗位唯一标识（remotive-<id>），同步去重用，本地岗位为空
+    external_url = Column(String(500), nullable=True)  # 外部岗位原文链接，实时岗位投递走原文
+    synced_at = Column(DateTime, nullable=True)  # 最近一次同步时间，本地岗位为空
     created_at = Column(DateTime, default=now)  # 发布时间
 
 
@@ -345,3 +349,93 @@ class CourseTopology(Base):
     graph_json = Column(Text)  # 拓扑图 JSON：{nodes:[{id,label,chapter_id,chapter_sort}], edges:[{from,to}]}
     source = Column(String(20), default="rule-mock")  # 生成来源：llm 真实大模型 / rule-mock 规则降级
     updated_at = Column(DateTime, default=now, onupdate=now)  # 最近一次生成时间
+
+
+class Assignment(Base):
+    """课程作业（作业及考试模块）：教师在自己名下课程内布置，学生提交、
+    教师打分。deadline 之后提交标记 is_late，批改后锁定不可再改。"""
+    __tablename__ = "edu_assignment"
+    id = Column(Integer, primary_key=True)  # 主键
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=False, index=True)  # 所属课程
+    created_by = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 布置教师账号
+    title = Column(String(150), nullable=False)  # 作业标题
+    content = Column(Text)  # 作业要求说明
+    deadline = Column(DateTime, nullable=True)  # 截止时间，可空（不限期）
+    total_score = Column(Integer, default=100)  # 满分
+    status = Column(Integer, default=1)  # 1 发布 / 0 草稿（学生不可见）
+    created_at = Column(DateTime, default=now)  # 发布时间
+
+
+class AssignmentSubmission(Base):
+    """作业提交：同一学生对同一作业只有一条，批改前可覆盖重交。"""
+    __tablename__ = "edu_assignment_submission"
+    __table_args__ = (UniqueConstraint("assignment_id", "user_id", name="uq_submit_assignment_user"),)
+    id = Column(Integer, primary_key=True)  # 主键
+    assignment_id = Column(Integer, ForeignKey("edu_assignment.id"), nullable=False, index=True)  # 所属作业
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 提交学生
+    content = Column(Text)  # 提交正文
+    attachment_url = Column(String(500), nullable=True)  # 附件地址，可空
+    is_late = Column(Boolean, default=False)  # 是否迟交（提交时按 deadline 判定）
+    status = Column(String(20), default="待批改")  # 待批改/已批改
+    score = Column(Integer, nullable=True)  # 得分（批改后）
+    comment = Column(Text, nullable=True)  # 教师评语
+    submitted_at = Column(DateTime, default=now)  # 最近提交时间
+    graded_at = Column(DateTime, nullable=True)  # 批改时间
+
+
+class Exam(Base):
+    """课程考试/测验（作业及考试模块）：教师组卷，客观题自动判分。
+    status=1 发布后学生可见；题目答案只对教师与交卷后的学生（复盘）下发。"""
+    __tablename__ = "edu_exam"
+    id = Column(Integer, primary_key=True)  # 主键
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=False, index=True)  # 所属课程
+    created_by = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 出题教师账号
+    title = Column(String(150), nullable=False)  # 考试标题
+    description = Column(Text)  # 考试说明
+    duration_minutes = Column(Integer, default=0)  # 建议时长（分钟，0 不限；前端计时提示用）
+    status = Column(Integer, default=1)  # 1 发布 / 0 草稿
+    created_at = Column(DateTime, default=now)  # 创建时间
+    questions = relationship("ExamQuestion", back_populates="exam",
+                             cascade="all, delete-orphan", order_by="ExamQuestion.sort")
+
+
+class ExamQuestion(Base):
+    """考试题目：题型 single 单选 / multiple 多选 / judge 判断；
+    options 为选项文本 JSON 数组，answer 为正确选项下标 JSON 数组
+    （判断题 options 固定为 [正确, 错误]）。客观题按集合全等判分。"""
+    __tablename__ = "edu_exam_question"
+    id = Column(Integer, primary_key=True)  # 主键
+    exam_id = Column(Integer, ForeignKey("edu_exam.id"), nullable=False, index=True)  # 所属考试
+    qtype = Column(String(20), nullable=False, default="single")  # 题型
+    content = Column(Text, nullable=False)  # 题干
+    options = Column(Text)  # 选项 JSON 数组
+    answer = Column(Text)  # 正确下标 JSON 数组
+    score = Column(Integer, default=5)  # 本题分值
+    sort = Column(Integer, default=1)  # 题序
+    exam = relationship("Exam", back_populates="questions")
+
+
+class ExamAttempt(Base):
+    """考试作答记录：一名学生对一场考试只有一次正式作答（交卷即判分）。"""
+    __tablename__ = "edu_exam_attempt"
+    __table_args__ = (UniqueConstraint("exam_id", "user_id", name="uq_attempt_exam_user"),)
+    id = Column(Integer, primary_key=True)  # 主键
+    exam_id = Column(Integer, ForeignKey("edu_exam.id"), nullable=False, index=True)  # 所属考试
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 作答学生
+    answers = Column(Text)  # 作答 JSON：{question_id: [下标...]}
+    score = Column(Integer, default=0)  # 总得分（自动判分）
+    submitted_at = Column(DateTime, default=now)  # 交卷时间
+
+
+class CourseAssessment(Base):
+    """课程知识评估：学生学完一门课程后，由 AI 依据其考试成绩、作业批改、
+    章节完成情况生成的掌握度评估报告（同一学生同一课程一份，可重新生成）。"""
+    __tablename__ = "edu_course_assessment"
+    __table_args__ = (UniqueConstraint("user_id", "course_id", name="uq_assessment_user_course"),)
+    id = Column(Integer, primary_key=True)  # 主键
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False, index=True)  # 被评估学生
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=False)  # 评估课程
+    mastery_score = Column(Integer, default=0)  # 综合掌握度（0-100）
+    source = Column(String(20), default="rule-mock")  # llm 真实大模型 / rule-mock 规则评估
+    result_json = Column(Text)  # 完整评估 JSON（分项掌握度、薄弱点、建议）
+    created_at = Column(DateTime, default=now)  # 生成时间

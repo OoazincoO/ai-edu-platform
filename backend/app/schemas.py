@@ -261,11 +261,18 @@ class JobIn(BaseModel):
 
 
 class JobOut(JobIn):
-    """职位响应：复用 JobIn 字段，多返回 id、上下架 status 与发布时间。"""
+    """职位响应：复用 JobIn 字段，多返回 id、上下架 status 与发布时间。
+
+    source/external_url/synced_at 为实时岗位同步字段：本地岗位 source=local、
+    其余为空；remotive 岗位带原文链接，前端据此引导去原文投递。
+    """
     model_config = ConfigDict(from_attributes=True)
     id: int
     status: int
     created_at: Optional[datetime] = None
+    source: str = "local"
+    external_url: Optional[str] = None
+    synced_at: Optional[datetime] = None
 
 
 class ApplyIn(BaseModel):
@@ -442,3 +449,51 @@ class QAPostEditIn(BaseModel):
     """社区帖子编辑请求（审计#24）：主帖可改标题与内容，回复只改内容（title 忽略）。"""
     title: Optional[str] = None
     content: str
+
+
+# ================= 作业及考试模块（teaching） =================
+
+class AssignmentIn(BaseModel):
+    """作业布置/修改请求：课程与标题必填，其余选填。"""
+    course_id: int
+    title: str
+    content: Optional[str] = None
+    deadline: Optional[datetime] = None
+    total_score: int = 100
+    status: int = 1
+
+
+class AssignmentSubmitIn(BaseModel):
+    """作业提交请求：正文必填，附件地址选填。"""
+    content: str
+    attachment_url: Optional[str] = None
+
+
+class GradeSubmissionIn(BaseModel):
+    """教师批改请求：分数与评语。"""
+    score: int
+    comment: Optional[str] = None
+
+
+class ExamQuestionIn(BaseModel):
+    """题目请求：answer 为正确选项下标数组（判断题 options 固定 [正确, 错误]）。"""
+    qtype: str = "single"
+    content: str
+    options: list[str] = []
+    answer: list[int] = []
+    score: int = 5
+
+
+class ExamIn(BaseModel):
+    """考试组卷请求：题目随卷一并提交，修改时整卷替换题目。"""
+    course_id: int
+    title: str
+    description: Optional[str] = None
+    duration_minutes: int = 0
+    status: int = 1
+    questions: list[ExamQuestionIn] = []
+
+
+class ExamSubmitIn(BaseModel):
+    """交卷请求：answers 为 {question_id: [选项下标...]}。"""
+    answers: dict[str, list[int]] = {}

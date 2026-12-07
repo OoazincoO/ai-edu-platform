@@ -10,6 +10,7 @@
           <el-tag type="info">{{ job.city || '' }}</el-tag>
           <el-tag type="danger">{{ job.salary || '薪资面议' }}</el-tag>
           <el-tag v-if="job.status === 0" type="danger">已下架</el-tag>
+          <el-tag v-if="job.source === 'remotive'" type="warning">实时岗位 · 来源 Remotive</el-tag>
         </div>
         <h3>公司介绍</h3>
         <p class="text"><b>{{ job.company_name }}</b></p>
@@ -22,8 +23,13 @@
           <el-button size="large" :type="isFavorite ? 'warning' : 'default'" @click="toggleFav">
             <el-icon><Star /></el-icon>{{ isFavorite ? '已感兴趣' : '收藏（感兴趣）' }}
           </el-button>
-          <el-button v-if="!myApplication" size="large" type="primary" @click="applyVisible = true">申请职位</el-button>
-          <el-button v-else size="large" type="success" disabled>已申请（{{ myApplication.status }}）</el-button>
+          <template v-if="job.source === 'remotive'">
+            <el-button size="large" type="primary" @click="openExternal">去原文投递</el-button>
+          </template>
+          <template v-else>
+            <el-button v-if="!myApplication" size="large" type="primary" @click="applyVisible = true">申请职位</el-button>
+            <el-button v-else size="large" type="success" disabled>已申请（{{ myApplication.status }}）</el-button>
+          </template>
           <el-button size="large" type="warning" @click="router.push({ path: '/ai/interview', query: { job_id: id } })">申请 AI 面试</el-button>
         </div>
         <el-alert v-if="myApplication?.review_remark" class="remark" type="info" :closable="false"
@@ -105,6 +111,11 @@ async function toggleFav() {
 }
 
 // 提交职位申请：校验简历文本/链接至少填一项后提交，成功后用返回的申请记录更新页面状态并关弹窗
+// 实时岗位：跳转原文页面投递
+function openExternal() {
+  if (job.value?.external_url) window.open(job.value.external_url, '_blank')
+}
+
 async function submitApply() {
   if (!requireLogin()) return
   if (!applyForm.resume_text.trim() && !applyForm.resume_url.trim()) {

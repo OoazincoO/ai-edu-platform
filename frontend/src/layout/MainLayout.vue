@@ -15,6 +15,7 @@
         <el-menu-item index="/community"><el-icon><ChatLineRound /></el-icon><span>学习社区</span></el-menu-item>
         <el-menu-item v-if="auth.isLoggedIn" index="/my/learning"><el-icon><Reading /></el-icon><span>我的学习</span></el-menu-item>
         <el-menu-item v-if="auth.isLoggedIn" index="/my/applications"><el-icon><Document /></el-icon><span>我的申请</span></el-menu-item>
+        <el-menu-item v-if="auth.isLoggedIn" index="/teaching"><el-icon><EditPen /></el-icon><span>作业及考试</span></el-menu-item>
         <el-sub-menu index="ai">
           <template #title><el-icon><MagicStick /></el-icon><span>AI 学习助手</span></template>
           <el-menu-item index="/ai/chat">智能答疑</el-menu-item>

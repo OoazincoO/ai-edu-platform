@@ -28,11 +28,14 @@
     </el-card>
 
     <p class="total">共 {{ total }} 个职位</p>
+    <el-alert v-if="hasExternal" class="src-note" type="info" :closable="false"
+      title="本页含 Remotive 实时同步岗位（海外远程职位，每日同步）；带「实时岗位」标记的职位请通过原文链接投递。" />
     <div v-loading="loading">
       <el-card v-for="j in items" :key="j.id" class="job-card" shadow="hover" @click="router.push(`/jobs/${j.id}`)">
         <el-row :gutter="12" align="middle">
           <el-col :xs="24" :sm="16">
-            <h3 class="j-title">{{ j.title }} <el-tag size="small" type="info">{{ j.category || '' }}</el-tag></h3>
+            <h3 class="j-title">{{ j.title }} <el-tag size="small" type="info">{{ j.category || '' }}</el-tag>
+              <el-tag v-if="j.source === 'remotive'" size="small" type="warning" class="src-tag">实时岗位</el-tag></h3>
             <p class="meta">{{ j.company_name }} · {{ j.city || '' }}</p>
           </el-col>
           <el-col :xs="24" :sm="8" class="salary-col">
@@ -62,6 +65,8 @@ const items = ref([])
 const total = ref(0)
 // 后端提供的职位分类选项
 const categories = ref([])
+// 当前页是否含实时同步岗位（含则显示来源说明）
+const hasExternal = ref(false)
 // 职位列表查询参数：分类、关键词、城市与分页
 const query = reactive({ category: '', keyword: '', city: '', page: 1, size: 10 })
 
@@ -78,6 +83,7 @@ async function load() {
   try {
     const res = await jobApi.list(cleanParams())
     items.value = res.items || []
+    hasExternal.value = items.value.some((j) => j.source === 'remotive')
     total.value = res.total || 0
   } finally { loading.value = false }
 }
@@ -97,6 +103,8 @@ onMounted(async () => {
 <style scoped>
 .filter-card { margin-bottom: 14px; }
 .total { color: #606266; margin: 4px 0 12px; }
+.src-note { margin-bottom: 12px; }
+.src-tag { margin-left: 6px; }
 .job-card { cursor: pointer; margin-bottom: 12px; transition: transform 0.22s ease, box-shadow 0.22s ease; }
 .job-card:hover { transform: translateY(-3px); }
 .j-title { margin: 0 0 6px; font-size: 16px; font-weight: 600; color: #1f2430; }

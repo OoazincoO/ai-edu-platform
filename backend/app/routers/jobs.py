@@ -254,6 +254,8 @@ def apply_job(job_id: int, body: ApplyIn,
     j = get_job_or_404(db, job_id)
     if j.status != 1:
         raise HTTPException(status_code=400, detail="职位已下架")
+    if getattr(j, "source", "local") != "local":
+        raise HTTPException(status_code=400, detail="该岗位为实时同步岗位，请通过原文链接投递")
     if not (body.resume_text or body.resume_url):
         raise HTTPException(status_code=400, detail="请提交简历文本或简历链接")
     existing = db.query(JobApplication).filter(
