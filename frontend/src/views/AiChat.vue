@@ -20,27 +20,32 @@
         <el-card>
           <template #header>
             <div class="chat-head">
-              <span>智能答疑</span>
+              <span class="chat-title"><img class="head-avatar" :src="moodSrc" alt="小艾" />小艾 · 智能答疑</span>
               <el-select v-model="courseId" clearable placeholder="选择关联课程（可选）" style="width:260px" @change="newSession">
                 <el-option v-for="c in courses" :key="c.id" :label="c.title" :value="c.id" />
               </el-select>
             </div>
           </template>
           <div ref="msgBox" class="msg-box">
-            <el-empty v-if="messages.length === 0" description="输入问题开始提问，可结合所选课程上下文多轮追问" />
+            <div v-if="messages.length === 0" class="xiaoai-empty">
+              <img class="empty-avatar" src="/xiaoai-idle.webp" alt="小艾" />
+              <p class="empty-hi">你好，我是小艾。</p>
+              <p class="empty-sub">选一门关联课程，或者直接问我——我会先讲思路，再一步步说清楚。</p>
+            </div>
             <div v-for="(m, i) in messages" :key="i" class="msg-row" :class="m.role">
-              <el-avatar :size="30">{{ m.role === 'user' ? '我' : 'AI' }}</el-avatar>
+              <img v-if="m.role === 'assistant'" class="msg-avatar" src="/xiaoai-idle.webp" alt="小艾" />
+              <el-avatar v-else :size="30">我</el-avatar>
               <div class="bubble">{{ m.content }}
                 <el-button v-if="m.role === 'assistant'" link size="small" class="copy-btn" @click="copyAnswer(m.content)">复制</el-button>
               </div>
             </div>
             <div v-if="loading" class="msg-row assistant">
-              <el-avatar :size="30">AI</el-avatar>
-              <div class="bubble">正在思考…</div>
+              <img class="msg-avatar" src="/xiaoai-thinking.webp" alt="小艾思考中" />
+              <div class="bubble">小艾思考中…</div>
             </div>
           </div>
           <div class="input-row">
-            <el-input v-model="question" type="textarea" :rows="2" placeholder="例如：什么是梯度下降？可继续追问「那它和过拟合有什么关系？」"
+            <el-input v-model="question" type="textarea" :rows="2" placeholder="问小艾：例如「什么是梯度下降？」可继续追问「那它和过拟合有什么关系？」"
                       @keydown.enter.exact.prevent="send" />
             <el-button type="primary" :loading="loading" @click="send">发送</el-button>
           </div>
@@ -51,7 +56,7 @@
 </template>
 
 <script setup>
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { aiApi, courseApi } from '../api'
@@ -77,6 +82,16 @@ const courseId = ref(null)
 const sessionId = ref(null)
 // 提问请求进行中状态
 const loading = ref(false)
+// 小艾三态头像：idle 待机 / thinking 提问等待中 / talking 答完后短暂讲解，随后自动回待机
+const mood = ref('idle')
+let moodTimer = null
+const moodSrc = computed(() => `/xiaoai-${mood.value}.webp`)
+function setMood(m, backMs = 0) {
+  mood.value = m
+  if (moodTimer) { clearTimeout(moodTimer); moodTimer = null }
+  if (backMs) moodTimer = setTimeout(() => { mood.value = 'idle' }, backMs)
+}
+
 // 后端回答来源标记：llm 真实大模型 / rule-mock 规则模拟，用于顶部模式提示
 const source = ref('rule-mock')
 // 消息滚动容器引用，用于发送/回复后自动滚到底部
@@ -130,6 +145,7 @@ async function send() {
   messages.value.push({ role: 'user', content: q })
   question.value = ''
   loading.value = true
+  setMood('thinking')
   scrollDown()
   try {
     const res = await aiApi.qa({ question: q, course_id: courseId.value, session_id: sessionId.value })
@@ -137,9 +153,11 @@ async function send() {
     // locked 是付费拦截提示而非生成模式，不拿它刷新顶部模式横幅
     if (res.source === 'llm' || res.source === 'rule-mock') source.value = res.source
     messages.value.push({ role: 'assistant', content: res.answer })
+    setMood('talking', 6000)
     await loadSessions()
   } catch (e) {
     ElMessage.error('答疑请求失败')
+    setMood('idle')
   } finally {
     loading.value = false
     scrollDown()
@@ -171,4 +189,12 @@ onMounted(async () => {
 .session-item:hover, .session-item.active { background: #ecf5ff; }
 .s-title { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s-meta { font-size: 12px; color: #909399; }
+
+.chat-title { display: inline-flex; align-items: center; gap: 8px; }
+.head-avatar { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; background: #eef4fb; }
+.msg-avatar { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; background: #eef4fb; flex: none; }
+.xiaoai-empty { text-align: center; padding: 34px 12px 26px; }
+.empty-avatar { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; background: #eef4fb; }
+.empty-hi { font-size: 17px; font-weight: 600; color: #1d1d1f; margin: 12px 0 4px; }
+.empty-sub { font-size: 13px; color: #6e6e73; margin: 0; }
 </style>
