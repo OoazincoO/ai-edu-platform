@@ -110,10 +110,10 @@
           </el-table-column>
           <el-table-column prop="sort" label="序" width="50" />
           <el-table-column prop="title" label="章节" />
-          <el-table-column prop="duration_minutes" label="时长" width="110">
+          <el-table-column v-if="!isNarrow" prop="duration_minutes" label="时长" width="110">
             <template #default="{ row }">{{ row.duration_minutes }} 分钟</template>
           </el-table-column>
-          <el-table-column label="学习状态" width="250">
+          <el-table-column label="学习状态" :width="isNarrow ? 158 : 250">
             <template #default="{ row }">
               <el-tag v-if="learnRecord && row.id === learnRecord.last_chapter_id" type="warning" size="small">学到这里</el-tag>
               <el-tag v-if="completedIds.includes(row.id)" type="success" size="small" style="margin-left:4px">已完成</el-tag>
@@ -221,6 +221,11 @@ const hasTeachAccess = computed(() => {
 const teachCounts = ref(null)
 const teachExams = ref([])
 const assessScore = ref(null)
+// 窄屏（手机）时章节表隐藏时长列、收窄状态列，避免最右列被挤出屏幕
+const isNarrow = ref(typeof window !== 'undefined' && window.innerWidth < 700)
+if (typeof window !== 'undefined') {
+  window.addEventListener('resize', () => { isNarrow.value = window.innerWidth < 700 })
+}
 // 章节测试映射：考试标题「第N章章节测试：…」→ 章节序号对应的考试 id（章节行按钮直达用）
 const chapterExamMap = computed(() => {
   const map = {}

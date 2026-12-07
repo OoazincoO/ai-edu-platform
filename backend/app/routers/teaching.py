@@ -724,7 +724,8 @@ def get_assessment(course_id: int, user: User = Depends(get_current_user),
         CourseAssessment.user_id == user.id,
         CourseAssessment.course_id == course_id).first()
     if not rec:
-        raise HTTPException(status_code=404, detail="尚未生成评估")
+        # 未生成不是错误：返回 200 空态，避免前端预取时产生 404 噪声
+        return {"generated": False, "course_id": course_id}
     out = json.loads(rec.result_json or "{}")
     out.update({"course_id": course_id, "created_at": rec.created_at})
     return out

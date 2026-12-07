@@ -408,8 +408,11 @@ async function genAssessment(c) {
   } catch (e) { ElMessage.error(errMsg(e)) } finally { assessLoading.value = null }
 }
 async function viewAssessment(c, silent = false) {
-  try { assessments[c.course_id] = await teachingApi.getAssessment(c.course_id) }
-  catch { if (!silent) ElMessage.info('尚未生成评估，点「生成」试试（需学完全部章节）') }
+  try {
+    const as = await teachingApi.getAssessment(c.course_id)
+    if (as && typeof as.mastery_score === 'number') assessments[c.course_id] = as
+    else if (!silent) ElMessage.info('尚未生成评估，点「生成」试试（需学完全部章节）')
+  } catch { if (!silent) ElMessage.info('尚未生成评估，点「生成」试试（需学完全部章节）') }
 }
 
 onMounted(async () => {
@@ -437,7 +440,7 @@ onMounted(async () => {
 .assess-card { margin-bottom: 12px; }
 .assess-head { display: flex; justify-content: space-between; align-items: center; }
 .assess-body { margin-top: 10px; }
-.assess-score .big { font-size: 30px; font-weight: 700; color: #4f46e5; }
+.assess-score .big { font-size: 30px; font-weight: 700; color: #0071e3; }
 .cm-row { display: flex; align-items: center; gap: 10px; margin: 4px 0; }
 .cm-name { width: 220px; font-size: 13px; color: #606266; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-bar { flex: 1; }

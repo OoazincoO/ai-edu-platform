@@ -5,57 +5,60 @@
 </template>
 
 <style>
-/* 全站主题（2026-12-04 美化）：靛蓝主色系 + 统一圆角/阴影，Element Plus 组件随变量整体换色 */
+/* 全站主题（Apple 设计语言版，2026-12-07）：SF/苹方字体栈、白与 #f5f5f7 分区、
+   Apple 蓝 #0071e3、胶囊按钮、细线分隔、去阴影、大圆角 */
 :root {
-  --el-color-primary: #4f46e5;
-  --el-color-primary-light-3: #7a74f0;
-  --el-color-primary-light-5: #a5a1f7;
-  --el-color-primary-light-7: #c7c4fb;
-  --el-color-primary-light-8: #dbd9fd;
-  --el-color-primary-light-9: #efeefe;
-  --el-color-primary-dark-2: #3d36b8;
-  --el-border-radius-base: 10px;
-  --app-grad: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%);
+  --el-color-primary: #0071e3;
+  --el-color-primary-light-3: #4d9fff;
+  --el-color-primary-light-5: #80bdff;
+  --el-color-primary-light-7: #b3d7ff;
+  --el-color-primary-light-8: #cce6ff;
+  --el-color-primary-light-9: #e8f3fe;
+  --el-color-primary-dark-2: #005bb5;
+  --el-border-radius-base: 12px;
+  --el-table-header-bg-color: #f5f5f7;
+  --el-text-color-primary: #1d1d1f;
+  --el-text-color-regular: #333336;
+  --el-text-color-secondary: #6e6e73;
+  --el-text-color-placeholder: #86868b;
+  --el-border-color: #d2d2d7;
+  --el-border-color-light: #e3e3e6;
+  --el-border-color-lighter: #ececf0;
+  --app-grad: linear-gradient(135deg, #0071e3 0%, #0090ff 100%);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body {
-  font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
-  color: #303133;
-  background:
-    radial-gradient(900px 480px at 85% -10%, rgba(79, 70, 229, 0.07), transparent 60%),
-    radial-gradient(700px 420px at -10% 0%, rgba(6, 182, 212, 0.06), transparent 55%),
-    #f5f6fa;
-  background-attachment: fixed;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif;
+  color: #1d1d1f;
+  background: #f5f5f7;
+  -webkit-font-smoothing: antialiased;
 }
-::selection { background: rgba(79, 70, 229, 0.22); }
+::selection { background: rgba(0, 113, 227, 0.16); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #c9cde0; border-radius: 8px; border: 2px solid #f5f6fa; }
+::-webkit-scrollbar-thumb { background: #c1c1c6; border-radius: 8px; border: 2px solid #f5f5f7; }
 ::-webkit-scrollbar-track { background: transparent; }
 .page { padding: 20px; max-width: 1200px; margin: 0 auto; width: 100%; }
+.page h1, .page h2 { letter-spacing: -0.02em; }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
-/* 卡片统一质感：大圆角、浅边、柔和阴影 */
-.el-card { border-radius: 14px; border-color: #e8eaf3; box-shadow: 0 1px 3px rgba(31, 38, 135, 0.05); }
-.el-card.is-hover-shadow:hover { box-shadow: 0 14px 30px rgba(31, 38, 135, 0.13); }
-.el-button { font-weight: 500; }
-.el-button--primary { box-shadow: 0 4px 12px rgba(79, 70, 229, 0.25); }
+/* 卡片：白底、发丝线边框、无阴影、18px 圆角 */
+.el-card { border-radius: 18px; border: 1px solid #e3e3e6; box-shadow: none; }
+.el-card.is-hover-shadow:hover { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.07); }
+/* 按钮一律胶囊形，主按钮纯 Apple 蓝无阴影 */
+.el-button { font-weight: 500; border-radius: 999px; }
+.el-button--primary { box-shadow: none; }
 .el-tag { border-radius: 999px; }
-.el-dialog { border-radius: 16px; }
-.el-pagination.is-background .el-pager li.is-active { background: linear-gradient(135deg, #4f46e5, #6366f1); }
+.el-dialog { border-radius: 20px; }
+.el-pagination.is-background .el-pager li.is-active { background: #0071e3; }
 @media (max-width: 640px) {
   .page { padding: 10px; }
   .card-grid { grid-template-columns: 1fr; }
-  /* 移动端细化（阶段 E，375px 基准）：
-     - 图表容器：宽度跟随容器、高度收敛
-     - 弹窗/表单：宽度收敛到视口内 */
   .el-select, .el-input, .el-textarea { max-width: 100%; }
   .el-dialog { width: min(92vw, 560px) !important; }
   .el-form-item { margin-bottom: 14px; }
   .el-pagination { flex-wrap: wrap; justify-content: center; }
   img, video, canvas { max-width: 100%; }
-  /* 表格小屏适配（审计#31）：此前只适配了导航，Admin/MyLearning 的宽表格在手机上
-     被压到字都挤在一起。现在让表格保持可读的最小宽度，由卡片/页签容器横向滚动
-     承接溢出——滑动看全列，而不是挤压列宽。 */
+  /* 表格小屏适配（审计#31）：表格保持可读最小宽度，由容器横向滚动承接溢出 */
   .el-card__body, .el-tab-pane { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .el-table { min-width: 600px; font-size: 13px; }
   .el-table .cell { padding-left: 6px; padding-right: 6px; }

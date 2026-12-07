@@ -16,7 +16,7 @@
         <div class="stat"><span class="stat-num">{{ stats.courses }}</span><span class="stat-label">门在架课程</span></div>
         <div class="stat"><span class="stat-num">{{ stats.learners }}</span><span class="stat-label">人次在学</span></div>
         <div class="stat"><span class="stat-num">{{ stats.jobs }}</span><span class="stat-label">个在招岗位</span></div>
-        <div class="stat"><span class="stat-num">5</span><span class="stat-label">项 AI 助手功能</span></div>
+        <div class="stat"><span class="stat-num">4</span><span class="stat-label">项 AI 助手功能</span></div>
       </div>
     </section>
 
@@ -44,7 +44,7 @@
       <el-empty v-if="!loadingCourses && topCourses.length === 0" description="暂无课程" />
     </section>
 
-    <!-- AI 助手入口带：五项功能直达（未登录时由路由守卫引导登录） -->
+    <!-- AI 助手入口带：四项功能直达（未登录时由路由守卫引导登录） -->
     <section class="block">
       <div class="block-head"><h2 class="block-title">AI 学习助手</h2></div>
       <div class="ai-grid">
@@ -101,7 +101,7 @@ const loadingCourses = ref(true)
 const loadingJobs = ref(true)
 const stats = reactive({ courses: 0, learners: 0, jobs: 0 })
 
-// AI 助手五项入口（图标为全局注册的 Element Plus 图标组件名；批改入口按角色换名）
+// AI 助手四项入口（图标为全局注册的 Element Plus 图标组件名；批改入口按角色换名）
 const aiEntries = computed(() => [
   { path: '/ai/chat', name: '智能答疑', desc: '有问题随时问', icon: 'ChatDotRound' },
   { path: '/ai/path', name: '学习路径推荐', desc: '按目标排路线', icon: 'Compass' },
@@ -138,55 +138,54 @@ onMounted(load)
 <style scoped>
 .home { padding-top: 14px; }
 .hero {
-  border-radius: 20px;
-  padding: 40px 28px 30px;
-  color: #fff;
-  background:
-    radial-gradient(560px 260px at 88% -10%, rgba(255, 255, 255, 0.25), transparent 55%),
-    linear-gradient(120deg, #3730a3 0%, #4f46e5 48%, #06b6d4 100%);
-  box-shadow: 0 18px 38px rgba(55, 48, 163, 0.28);
+  border-radius: 24px;
+  padding: 52px 40px 40px;
+  color: #1d1d1f;
+  background: #fff;
+  border: 1px solid #e3e3e6;
+  box-shadow: none;
   margin-bottom: 26px;
 }
-.hero-title { margin: 0 0 8px; font-size: 34px; letter-spacing: 1px; }
-.hero-sub { margin: 0 0 22px; font-size: 15px; opacity: 0.88; }
+.hero-title { margin: 0 0 10px; font-size: 42px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; }
+.hero-sub { margin: 0 0 26px; font-size: 16.5px; color: #6e6e73; opacity: 1; }
 .hero-search { display: flex; gap: 10px; max-width: 560px; }
 .hero-search .el-input { flex: 1; }
 .hero-btn {
-  background: #fff; color: #4f46e5; border: none; font-weight: 700;
-  box-shadow: 0 8px 18px rgba(15, 18, 60, 0.25);
+  background: #0071e3; color: #fff; border: none; font-weight: 600;
+  border-radius: 999px; padding: 0 24px; box-shadow: none;
 }
-.hero-btn:hover { background: #eef0fe; color: #3730a3; }
+.hero-btn:hover { background: #0077ed; color: #fff; }
 .hero-stats { display: flex; gap: 38px; margin-top: 28px; flex-wrap: wrap; }
 .stat { display: flex; flex-direction: column; }
-.stat-num { font-size: 24px; font-weight: 800; line-height: 1.15; }
-.stat-label { font-size: 12.5px; opacity: 0.85; }
+.stat-num { font-size: 28px; font-weight: 700; line-height: 1.15; color: #1d1d1f; letter-spacing: -0.01em; }
+.stat-label { font-size: 12.5px; color: #86868b; opacity: 1; }
 .block { margin-bottom: 26px; }
 .block-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.block-title { margin: 0; font-size: 19px; color: #1f2430; }
-.more-btn { color: #4f46e5; font-weight: 600; }
+.block-title { margin: 0; font-size: 22px; font-weight: 700; color: #1d1d1f; letter-spacing: -0.015em; }
+.more-btn { color: #0071e3; font-weight: 500; }
 .course-card { cursor: pointer; transition: transform 0.22s ease; }
 .course-card:hover { transform: translateY(-4px); }
-.cover { height: 140px; border-radius: 10px; background: linear-gradient(120deg, #4f46e5 0%, #7c5cf0 48%, #06b6d4 100%); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 700; letter-spacing: 4px; margin-bottom: 12px; box-shadow: inset 0 -18px 28px rgba(255, 255, 255, 0.14); }
+.cover { height: 140px; border-radius: 10px; background: linear-gradient(120deg, #0071e3 0%, #0090ff 52%, #64d2ff 100%); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 700; letter-spacing: 4px; margin-bottom: 12px; box-shadow: none; border-radius: 14px; }
 .cover-img { width: 100%; height: 140px; object-fit: cover; border-radius: 10px; margin-bottom: 12px; display: block; }
-.c-title { margin: 0 0 8px; font-size: 16px; font-weight: 600; color: #1f2430; }
+.c-title { margin: 0 0 8px; font-size: 16px; font-weight: 600; color: #1d1d1f; }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
-.meta { color: #909399; font-size: 13px; margin: 0 0 6px; }
+.meta { color: #86868b; font-size: 13px; margin: 0 0 6px; }
 .ai-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; }
 .ai-card {
-  background: #fff; border: 1px solid #e8eaf3; border-radius: 14px;
+  background: #fff; border: 1px solid #e3e3e6; border-radius: 18px;
   padding: 16px; cursor: pointer; display: flex; flex-direction: column; gap: 5px;
   transition: transform 0.22s ease, box-shadow 0.22s ease;
 }
-.ai-card:hover { transform: translateY(-3px); box-shadow: 0 14px 28px rgba(31, 38, 135, 0.12); }
+.ai-card:hover { transform: translateY(-3px); box-shadow: 0 12px 26px rgba(0, 0, 0, 0.08); }
 .ai-icon {
   width: 42px; height: 42px; border-radius: 11px; color: #fff;
   display: flex; align-items: center; justify-content: center;
-  background: linear-gradient(135deg, #4f46e5, #06b6d4);
-  box-shadow: 0 6px 14px rgba(79, 70, 229, 0.3);
+  background: #0071e3;
+  box-shadow: none;
   margin-bottom: 4px;
 }
-.ai-name { font-weight: 700; color: #1f2430; }
-.ai-desc { font-size: 12.5px; color: #909399; }
+.ai-name { font-weight: 700; color: #1d1d1f; }
+.ai-desc { font-size: 12.5px; color: #86868b; }
 .job-card { cursor: pointer; margin-bottom: 12px; transition: transform 0.22s ease; }
 .job-card:hover { transform: translateY(-3px); }
 .j-title { margin: 0 0 6px; font-size: 16px; font-weight: 600; color: #1f2430; }

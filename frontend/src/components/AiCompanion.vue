@@ -123,12 +123,12 @@ defineExpose({ askWith })
 
 <style scoped>
 .companion { position: fixed; right: 22px; bottom: 22px; z-index: 2100; }
-.fab { display: flex; align-items: center; gap: 8px; border: none; cursor: pointer; border-radius: 999px; padding: 8px 16px 8px 8px; background: linear-gradient(120deg, #3730a3, #0ea5e9); color: #fff; box-shadow: 0 8px 22px rgba(55, 48, 163, .38); font-size: 14px; }
+.fab { display: flex; align-items: center; gap: 8px; border: none; cursor: pointer; border-radius: 999px; padding: 8px 16px 8px 8px; background: #0071e3; color: #fff; box-shadow: 0 8px 22px rgba(0, 113, 227, .35); font-size: 14px; }
 .fab:hover { filter: brightness(1.08); }
 .fab-avatar { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; border: 2px solid rgba(255, 255, 255, .85); background: #fff; flex: none; }
 .fab-label { font-weight: 600; letter-spacing: 1px; }
 .panel { width: 356px; max-width: calc(100vw - 32px); height: 500px; max-height: calc(100vh - 110px); background: #fff; border-radius: 16px; box-shadow: 0 14px 44px rgba(15, 23, 42, .28); display: flex; flex-direction: column; overflow: hidden; }
-.panel-head { background: linear-gradient(120deg, #3730a3, #0ea5e9); color: #fff; padding: 12px 16px; display: flex; align-items: flex-start; justify-content: space-between; }
+.panel-head { background: #0071e3; color: #fff; padding: 12px 16px; display: flex; align-items: flex-start; justify-content: space-between; }
 .panel-head-left { display: flex; gap: 10px; align-items: center; min-width: 0; }
 .panel-avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; border: 2px solid rgba(255, 255, 255, .8); flex: none; }
 .panel-title-wrap { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -143,16 +143,16 @@ defineExpose({ askWith })
 .msg.me .msg-main { align-items: flex-end; }
 .msg-avatar { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; flex: none; border: 1px solid #e5e7eb; background: #fff; }
 .bubble { padding: 9px 12px; border-radius: 12px; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
-.msg.me .bubble { background: #3730a3; color: #fff; border-bottom-right-radius: 4px; }
+.msg.me .bubble { background: #0071e3; color: #fff; border-bottom-right-radius: 4px; }
 .msg.ai .bubble { background: #fff; color: #1f2937; border: 1px solid #e5e7eb; border-bottom-left-radius: 4px; }
 .src { font-size: 11px; color: #9ca3af; margin-top: 3px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 12px 0; }
-.chip { border: 1px solid #c7d2fe; background: #eef2ff; color: #3730a3; border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.chip { border: 1px solid #d2d2d7; background: #f5f5f7; color: #0071e3; border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
 .chip:hover { background: #e0e7ff; }
 .panel-input { display: flex; gap: 8px; padding: 12px; }
 .panel-input input { flex: 1; border: 1px solid #d1d5db; border-radius: 10px; padding: 9px 12px; font-size: 13.5px; outline: none; min-width: 0; }
-.panel-input input:focus { border-color: #6366f1; }
-.panel-input button { border: none; background: #3730a3; color: #fff; border-radius: 10px; padding: 0 16px; cursor: pointer; font-size: 13.5px; }
+.panel-input input:focus { border-color: #0071e3; }
+.panel-input button { border: none; background: #0071e3; color: #fff; border-radius: 999px; padding: 0 16px; cursor: pointer; font-size: 13.5px; }
 .panel-input button:disabled { opacity: .55; cursor: default; }
 .login-hint { padding: 0 14px 14px; font-size: 13px; color: #6b7280; margin: 0; }
 </style>

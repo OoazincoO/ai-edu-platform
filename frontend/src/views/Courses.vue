@@ -160,7 +160,7 @@ onMounted(async () => {
 .total { color: #606266; margin: 4px 0 12px; }
 .course-card { cursor: pointer; transition: transform 0.22s ease; }
 .course-card:hover { transform: translateY(-4px); }
-.cover { height: 140px; border-radius: 10px; background: linear-gradient(120deg, #4f46e5 0%, #7c5cf0 48%, #06b6d4 100%); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 700; letter-spacing: 4px; margin-bottom: 12px; box-shadow: inset 0 -18px 28px rgba(255, 255, 255, 0.14); }
+.cover { height: 140px; border-radius: 10px; background: linear-gradient(120deg, #0071e3 0%, #0090ff 52%, #64d2ff 100%); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 700; letter-spacing: 4px; margin-bottom: 12px; box-shadow: none; border-radius: 14px; }
 .cover-img { width: 100%; height: 140px; object-fit: cover; border-radius: 10px; margin-bottom: 12px; display: block; }
 .c-title { margin: 0 0 8px; font-size: 16px; font-weight: 600; color: #1f2430; }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }

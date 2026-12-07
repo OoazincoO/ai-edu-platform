@@ -611,7 +611,7 @@ onMounted(() => {
 .chapters { width: 100%; max-height: 260px; overflow-y: auto; padding-right: 4px; }
 .ch-row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
 .cover-edit { display: flex; flex-direction: column; gap: 8px; width: 100%; }
-.cover-preview { width: 200px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid #e8eaf3; }
+.cover-preview { width: 200px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid #e3e3e6; }
 .cover-actions { display: flex; gap: 10px; align-items: center; }
 .ch-row .el-input { flex: 1; }
 </style>

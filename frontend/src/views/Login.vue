@@ -85,20 +85,17 @@ async function doRegister() {
 <style scoped>
 .login-wrap {
   min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px;
-  background:
-    radial-gradient(720px 420px at 12% 8%, rgba(255, 255, 255, 0.22), transparent 55%),
-    radial-gradient(820px 520px at 88% 92%, rgba(6, 182, 212, 0.35), transparent 55%),
-    linear-gradient(135deg, #3730a3 0%, #4f46e5 46%, #06b6d4 100%);
+  background: #f5f5f7;
 }
-.login-card { width: 100%; max-width: 420px; border-radius: 18px; border: none; box-shadow: 0 24px 60px rgba(15, 18, 60, 0.35); }
+.login-card { width: 100%; max-width: 420px; border-radius: 20px; border: 1px solid #e3e3e6; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.08); }
 .logo-badge {
   width: 54px; height: 54px; margin: 4px auto 10px; border-radius: 15px;
   display: flex; align-items: center; justify-content: center; color: #fff;
-  background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%);
-  box-shadow: 0 10px 22px rgba(79, 70, 229, 0.4);
+  background: #0071e3;
+  box-shadow: none;
 }
-.title { text-align: center; margin: 6px 0 4px; font-size: 23px; color: #1f2430; }
-.sub { text-align: center; color: #909399; font-size: 13px; margin: 0 0 10px; }
+.title { text-align: center; margin: 6px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -0.015em; color: #1d1d1f; }
+.sub { text-align: center; color: #86868b; font-size: 13px; margin: 0 0 10px; }
 .full { width: 100%; }
 .tip { margin-top: 14px; }
 </style>
