@@ -28,7 +28,8 @@
                 <el-icon><Star /></el-icon>{{ isFavorite ? '已收藏' : '收藏' }}
               </el-button>
               <el-button size="large" type="primary" plain @click="router.push({ path: '/ai/chat', query: { course_id: id } })">向 AI 提问</el-button>
-              <el-button size="large" type="success" plain @click="router.push({ path: '/teaching', query: { course_id: id } })">{{ teachLabel }}</el-button>
+              <el-button v-if="hasTeachAccess" size="large" type="success" plain @click="router.push({ path: '/teaching', query: { course_id: id } })">{{ teachLabel }}</el-button>
+              <el-button v-else-if="auth.isLoggedIn && course && !course.is_free" size="large" type="success" plain disabled>本课作业与考试（购买后开放）</el-button>
             </div>
           </el-col>
           <el-col :xs="24" :sm="8">
@@ -110,11 +111,12 @@
           <el-table-column prop="duration_minutes" label="时长" width="110">
             <template #default="{ row }">{{ row.duration_minutes }} 分钟</template>
           </el-table-column>
-          <el-table-column label="学习状态" width="190">
+          <el-table-column label="学习状态" width="250">
             <template #default="{ row }">
               <el-tag v-if="learnRecord && row.id === learnRecord.last_chapter_id" type="warning" size="small">学到这里</el-tag>
               <el-tag v-if="completedIds.includes(row.id)" type="success" size="small" style="margin-left:4px">已完成</el-tag>
               <el-button v-else-if="learnRecord" size="small" type="primary" link @click="completeChapter(row)">学完本章</el-button>
+              <el-button v-if="hasTeachAccess && chapterExamMap[row.sort]" size="small" type="success" link @click="router.push('/teaching/exam/' + chapterExamMap[row.sort])">章节测试</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -204,16 +206,36 @@ const commentForm = reactive({ rating: 5, content: '' })
 // 当前用户在本课已有的评论（一人一评，有则再次提交为更新）
 const myComment = computed(() => comments.value.find((cm) => auth.user && cm.user_id === auth.user.id) || null)
 
+// 作业及考试跳转权限：学生须已参加本课（有学习记录），讲师须是本课讲师，管理员不限；
+// 付费未购的学生点不进去（按钮呈锁定态），与后端「参加范围才收录」的口径一致
+const hasTeachAccess = computed(() => {
+  if (!auth.isLoggedIn) return false
+  if (auth.user?.role === 'admin') return true
+  if (teacher.value && auth.user && teacher.value.user_id === auth.user.id) return true
+  return !!learnRecord.value
+})
+
 // 本课作业与考试数量（跳转通道按钮文案；拉不到时只显示入口名）
 const teachCounts = ref(null)
+const teachExams = ref([])
+// 章节测试映射：考试标题「第N章章节测试：…」→ 章节序号对应的考试 id（章节行按钮直达用）
+const chapterExamMap = computed(() => {
+  const map = {}
+  for (const e of teachExams.value) {
+    const m = /第(\d+)章章节测试/.exec(e.title || '')
+    if (m) map[Number(m[1])] = e.id
+  }
+  return map
+})
 const teachLabel = computed(() => teachCounts.value ? `本课作业与考试（作业 ${teachCounts.value.a} · 考试 ${teachCounts.value.e}）` : '本课作业与考试')
 async function loadTeachCounts() {
   if (!auth.isLoggedIn) return
   try {
     const [as, es] = await Promise.all([teachingApi.listAssignments(), teachingApi.listExams()])
+    teachExams.value = (es.items || []).filter((x) => x.course_id === id)
     teachCounts.value = {
       a: (as.items || []).filter((x) => x.course_id === id).length,
-      e: (es.items || []).filter((x) => x.course_id === id).length,
+      e: teachExams.value.length,
     }
   } catch { /* 入口照常显示 */ }
 }

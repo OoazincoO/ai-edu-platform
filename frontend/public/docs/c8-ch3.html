@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>AI工程师认证冲刺 · 第三章 AI开发框架与华为平台综合冲刺 · 本章讲义</title>
+<title>AI工程师认证冲刺 · 第三章 模型评估与优化 · 本章讲义</title>
 <style>
   body { font-family: "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f7fa; color: #1f2937; }
   .wrap { max-width: 820px; margin: 0 auto; padding: 32px 20px 60px; }
@@ -11,7 +11,6 @@
   header h1 { margin: 0 0 8px; font-size: 26px; }
   header .meta { opacity: .92; font-size: 14px; line-height: 1.7; }
   section { background: #fff; border-radius: 14px; padding: 22px 28px; margin-top: 18px; box-shadow: 0 1px 4px rgba(15,23,42,.06); }
-  h2 { font-size: 20px; margin: 0 0 6px; color: #1e3a8a; }
   h3 { font-size: 15px; margin: 16px 0 6px; color: #374151; }
   .meta { color: #6b7280; font-size: 13px; }
   li { line-height: 1.9; }
@@ -23,49 +22,22 @@
 <body>
 <div class="wrap">
 <header>
-  <h1>第三章 AI开发框架与华为平台综合冲刺</h1>
-  <div class="meta">课程：AI工程师认证冲刺（HCIA-AI / H13-311 V4.0）· 本章讲义（与本章视频配套，学完可到「作业及考试」完成章节测试三与期末综合考试）</div>
+  <h1>第三章 模型评估与优化</h1>
+  <div class="meta">课程：AI工程师认证冲刺（HCIA-AI / H13-311 V4.0）· 本章讲义（与本章视频配套；学完在课程页本章行点「章节测试」自测）</div>
 </header>
 <section>
-<p class="meta">建议学时：约 75 分钟 · 对应大纲权重：开发框架 20% + 华为人工智能平台 20%（中文大纲）/ AI 业务流程 15%（英文大纲）+ 前沿应用 5%</p>
+<p class="meta">建议学时：约 45 分钟 · 对应大纲权重：机器学习 20%（评估部分）</p>
 <h3>学习目标</h3>
-<ul>
-<li>掌握张量与计算图概念，能描述 PyTorch 与 MindSpore 的模型构建与训练闭环；</li>
-<li>记住华为 AI 平台的识记要点：达芬奇架构、昇腾 910/310、CANN、ModelArts；</li>
-<li>理解 AI 业务流程与大模型业务流程，会用提示词工程的基本技巧；</li>
-<li>完成全课串讲与冲刺自查，进入期末综合考试。</li>
-</ul>
-<h3>3.1 AI 开发框架</h3>
-<ul>
-<li><b>张量与计算图</b>：张量是多维数组，是框架的基本数据结构；静态图先定义后执行、便于优化部署，动态图即时执行、调试友好。</li>
-<li><b>PyTorch</b>：自定义模型继承 <code>nn.Module</code> 并实现 <code>forward</code>；训练闭环为 前向 → 损失 → <code>backward()</code> → 优化器 <code>step()</code> → <code>zero_grad()</code>；LeNet 是入门实战的经典网络。</li>
-<li><b>MindSpore</b>：华为自研框架，网络继承 <code>Cell</code>、在 <code>construct</code> 中定义计算；两种运行模式 <code>GRAPH_MODE</code>（图模式）与 <code>PYNATIVE_MODE</code>（动态图模式）；支持自动并行，原生适配昇腾。</li>
-<li><b>AI 应用开发流程</b>：需求分析 → 数据准备 → 模型选择与训练 → 评估优化 → 部署上线 → 运维迭代。</li>
-</ul>
-<h3>3.2 华为人工智能平台</h3>
-<ul>
-<li><b>达芬奇架构</b>：昇腾 AI 芯片的计算架构，含 Cube（立方体矩阵运算）、Vector（向量运算）、Scalar（标量运算）三类计算单元。</li>
-<li><b>昇腾系列</b>：昇腾 910 面向训练、昇腾 310 面向推理；Atlas 系列是基于昇腾的加速卡与服务器产品形态。</li>
-<li><b>CANN</b>：异构计算架构，向上支撑 PyTorch / MindSpore 等框架、向下调度昇腾硬件，含 DVPP（数据预处理）、HCCL（集合通信）等组件。</li>
-<li><b>华为云 AI</b>：ModelArts 是一站式 AI 开发平台；华为云 AI Ready 与盘古大模型面向行业场景提供大模型能力。</li>
-</ul>
-<h3>3.3 业务流程、提示词工程与前沿应用</h3>
-<ul>
-<li><b>AI 业务流程</b>：业务理解 → 数据工程 → 模型工程 → 上线运营；大模型业务流程在此基础上多了基座模型选型、提示/微调与评估对齐环节。</li>
-<li><b>提示词工程</b>：明确角色与任务、给出 Few-shot 示例、要求分步推理（CoT）、约束输出格式——是低成本用好大模型的关键技能；简单大模型部署需考虑推理加速与服务化。</li>
-<li><b>前沿应用</b>（大纲列举）：语音助手、智能家居、智能汽车、智能推荐、智能机器人、AI for Science。</li>
-</ul>
-<div class="tip"><b>冲刺提醒</b>：华为专有识记点（达芬奇三单元、910 训练 / 310 推理、CANN 定位、MindSpore 两模式）是本章的送分题，考前务必默写一遍；同时警惕用 V3.x 旧资料备考——旧大纲里的 TensorFlow、HiAI 等已不是 V4.0 的考试重点。</div>
-<h3>考前自查清单</h3>
-<ul>
-<li>□ 三大学派与三要素能默写；分类/回归指标公式能手算；</li>
-<li>□ CNN 输出尺寸公式能套用；LSTM 三门与 Transformer QKV 能说清；</li>
-<li>□ PyTorch 训练闭环五步、MindSpore 两模式能复述；</li>
-<li>□ 达芬奇 / CANN / ModelArts / 盘古的定位能一一对应；</li>
-<li>□ 三份章节测试均已完成，错题已回看对应讲义小节。</li>
-</ul>
+<ul><li>理解过拟合、欠拟合与偏差-方差权衡</li><li>会计算并选用分类与回归评估指标</li><li>理解交叉验证的作用</li></ul>
+<h3>3.1 过拟合与泛化</h3>
+<ul><li><b>过拟合</b>=训练好、泛化差（高方差）；<b>欠拟合</b>=训练本身就差（高偏差）。</li><li><b>K 折交叉验证</b>：数据轮换作验证集，更可靠地估计泛化性能。</li></ul>
+<h3>3.2 评估指标</h3>
+<ul><li><b>分类</b>（基于混淆矩阵 TP/FP/FN/TN）：准确率 Accuracy=(TP+TN)/总数；精确率 Precision=TP/(TP+FP)；召回率 Recall=TP/(TP+FN)；F1 为两者的调和平均；ROC 横轴 FPR、纵轴 TPR，AUC 越接近 1 越好。</li><li><b>回归</b>：MAE、MSE、RMSE（对大误差更敏感）、R²（越接近 1 拟合越好）。</li></ul>
+<div class="tip"><b>考点提示</b>：精确率与召回率的定义辨析、ROC 横纵轴是必考辨析题；指标计算题先写出混淆矩阵再套公式。</div>
+<h3>例题</h3>
+<p>TP=40、FP=10、FN=20 时：精确率 = 40/(40+10) = 0.8；召回率 = 40/(40+20) ≈ 0.67。精确率高说明「报出的正例大多对」，召回率高说明「真正的正例大多被找出」。</p>
 <h3>本章小结</h3>
-<p>全课收官：框架与平台是 HCIA-AI 区别于通用 AI 课程的特色权重。完成<b>章节测试三</b>后，请到「作业及考试」参加<b>期末综合考试：HCIA-AI 全真模拟</b>（10 题，满分 100 分），按真实考试的节奏（90 分钟 / 1000 分制 / 600 分及格）检验自己的冲刺状态。</p>
+<p>评估是连接「训练」与「上线」的关口。学完请做<b>第3章章节测试</b>（3 题，满分 30 分）。</p>
 </section>
 </div>
 </body>
