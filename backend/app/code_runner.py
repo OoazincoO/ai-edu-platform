@@ -44,9 +44,11 @@ BLOCKED_MODULES = {
     "tarfile", "io", "importlib", "pkgutil", "runpy", "code", "codeop",
     "ctypes", "pickle", "marshal", "shelve", "dbm", "resource", "pty",
 }
-# Python 危险内建调用：文件读写、动态执行、交互输入与反射逃逸
+# Python 危险内建调用：文件读写、动态执行与反射逃逸
+# 注意：input() 不在此列——交互终端（app/terminal.py）正是靠它做实时输入；
+# 一次性运行里调用 input() 会因无输入通道而 EOF 报错，属预期行为
 BLOCKED_CALLS = {
-    "open", "eval", "exec", "compile", "input", "__import__",
+    "open", "eval", "exec", "compile", "__import__",
     "globals", "locals", "vars", "getattr", "setattr", "delattr",
     "breakpoint", "exit", "quit", "help",
 }
@@ -111,7 +113,7 @@ def _check_python(code: str) -> list:
             func = node.func
             if isinstance(func, ast.Name) and func.id in BLOCKED_CALLS:
                 issues.append({"line": node.lineno,
-                               "message": f"禁止调用 {func.id}()（动态执行/文件读写/交互输入已被运行环境禁用）"})
+                               "message": f"禁止调用 {func.id}()（动态执行/文件读写已被运行环境禁用）"})
         elif isinstance(node, ast.Attribute):
             if node.attr.startswith("__") and node.attr.endswith("__"):
                 issues.append({"line": node.lineno,
@@ -154,6 +156,49 @@ def _make_preexec(cpu_seconds: int, mem_mb):
             except Exception:
                 pass  # 某项上限在当前平台设置不了时跳过，其余防线仍然生效
     return _limit
+
+
+def make_preexec(cpu_seconds: int, mem_mb):
+    """对外暴露的资源上限设置函数（交互终端会话复用同一套 rlimit）。"""
+    return _make_preexec(cpu_seconds, mem_mb)
+
+
+def build_command(language: str, code: str, td: str):
+    """为交互终端准备启动命令：写源码、C/C++ 先编译，返回 (cmd, mem_mb, error)。
+
+    error 为 None 表示可运行；否则是 (status, message)，status 口径与
+    一次性运行一致（unavailable / compile_error / timeout）。Java 走源码
+    文件模式直接运行，编译错误会像真实终端一样打印在终端里。
+    """
+    if language == "Python":
+        script = _write(td, "main.py", code)
+        return [sys.executable, "-I", "-u", script], 512, None
+    if language == "JavaScript":
+        if not shutil.which("node"):
+            return None, None, ("unavailable", "服务器尚未安装 Node.js，该语言环境不可用")
+        script = _write(td, "main.js", code)
+        return ["node", "--max-old-space-size=256", script], None, None
+    if language in ("C", "C++"):
+        tool = "gcc" if language == "C" else "g++"
+        if not shutil.which(tool):
+            return None, None, ("unavailable", f"服务器尚未安装 {tool}，该语言环境不可用")
+        src = _write(td, "main.c" if language == "C" else "main.cpp", code)
+        app = os.path.join(td, "app")
+        cmd = ([tool, "-O2", "-std=c11", "-o", app, src, "-lm"] if language == "C"
+               else [tool, "-O2", "-std=c++17", "-o", app, src])
+        try:
+            comp = _exec(cmd, td, COMPILE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return None, None, ("timeout", "编译超时，已强制停止")
+        if comp.returncode != 0:
+            return None, None, ("compile_error", (comp.stderr or "")[:2000] or "编译失败")
+        return [app], 512, None
+    if language == "Java":
+        if not shutil.which("java"):
+            return None, None, ("unavailable", "服务器尚未安装 JDK（java 命令），该语言环境不可用")
+        _write(td, "Main.java", code)
+        return ["java", "-Xmx256m", "Main.java"], None, None
+    return None, None, ("unavailable", f"暂不支持 {language}")
 
 
 def _truncate(text: str) -> str:

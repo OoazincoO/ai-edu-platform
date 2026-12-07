@@ -21,10 +21,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket
 from sqlalchemy.orm import Session
 
 from .. import code_runner, llm_client
+from ..terminal import run_terminal
 from ..database import get_db
 from ..models import (AIChatLog, CodeSnippet, Course, CourseTopology,
                       GradeRecord, InterviewRecord, Job, LearnRecord, Teacher,
@@ -32,7 +33,7 @@ from ..models import (AIChatLog, CodeSnippet, Course, CourseTopology,
 from ..schemas import (CodeEditIn, GradeIn, GradeRecordOut, InterviewAnswerIn,
                        InterviewStartIn, LearningPathIn, QAIn, RunCodeIn,
                        SnippetIn)
-from ..security import get_current_user, require_roles
+from ..security import get_current_user, get_optional_user, require_roles
 
 router = APIRouter(prefix="/api/ai", tags=["AI学习助手"])
 
@@ -148,6 +149,40 @@ def delete_snippet(snippet_id: int, user: User = Depends(get_current_user),
     db.delete(snippet)
     db.commit()
     return {"deleted": True}
+
+
+@router.websocket("/terminal")
+async def terminal_ws(websocket: WebSocket, token: str = "",
+                      db: Session = Depends(get_db)):
+    """AI 编程工坊的交互终端（WebSocket + PTY，会话逻辑在 app/terminal.py）。
+
+    浏览器 WebSocket 无法设置 Authorization 头，令牌走查询参数，
+    校验口径与普通接口一致（签名/账号状态/令牌版本，复用 get_optional_user）。
+    协议：连上后先发 {language, code}；安全检查不过回 blocked 并关连接；
+    之后入 {type: input|resize}、出 {type: output|exit|...}。
+    """
+    user = get_optional_user(token or None, db)
+    if not user:
+        await websocket.close(code=4401)
+        return
+    await websocket.accept()
+    try:
+        start = await websocket.receive_json()
+    except Exception:
+        await websocket.close()
+        return
+    code = str(start.get("code") or "")
+    language = str(start.get("language") or "Python")
+    issues = code_runner.check_code(code, language)
+    if issues:
+        await websocket.send_json({"type": "blocked", "issues": issues})
+        await websocket.close()
+        return
+    await run_terminal(websocket, user.id, language, code)
+    try:
+        await websocket.close()
+    except Exception:
+        pass
 
 
 @router.get("/mode")

@@ -18,7 +18,6 @@
                   <el-option label="C++" value="C++" />
                   <el-option label="JavaScript" value="JavaScript" />
                 </el-select>
-                <el-button :loading="running" style="margin-left:8px" @click="runCode">运行代码</el-button>
               </span>
             </div>
           </template>
@@ -32,20 +31,7 @@
             <span v-if="currentTitle" class="meta">当前片段：{{ currentTitle }}</span>
           </div>
           <CodeEditor v-model="code" :language="language" />
-          <div v-if="runResult" class="run-box">
-            <div class="run-head">
-              <el-tag :type="runResult.status === 'ok' ? 'success' : runResult.status === 'blocked' ? 'danger' : 'warning'">{{ runStatusText }}</el-tag>
-              <span class="meta" style="margin-left:8px">耗时 {{ runResult.duration_ms }} ms</span>
-              <span class="meta" style="margin-left:8px">代码先过安全检查，通过后在沙箱中编译运行（AI 改过的代码同样要过这一关）</span>
-            </div>
-            <ul v-if="runResult.status === 'blocked'" class="run-issues">
-              <li v-for="(it, i) in runResult.issues" :key="i">第 {{ it.line }} 行：{{ it.message }}</li>
-            </ul>
-            <pre v-if="runResult.stdout" class="run-out">{{ runResult.stdout }}</pre>
-            <pre v-if="runResult.stderr" class="run-err">{{ runResult.stderr }}</pre>
-            <div v-if="runResult.status === 'ok' && !runResult.stdout" class="meta">（程序运行结束，没有输出）</div>
-          </div>
-        </el-card>
+</el-card>
       </el-col>
       <el-col :xs="24" :sm="10">
         <el-card>
@@ -68,17 +54,34 @@
             </div>
           </div>
         </el-card>
+        <el-card style="margin-top:12px">
+          <template #header>
+            <div class="card-head">
+              <span>交互终端</span>
+              <span>
+                <span class="meta" style="margin-right:8px">{{ termHint }}</span>
+                <el-button type="primary" :disabled="termState === 'running'" @click="startTerminal">运行</el-button>
+                <el-button :disabled="termState !== 'running'" @click="stopTerminal">停止</el-button>
+              </span>
+            </div>
+          </template>
+          <div ref="termHost" class="term-host"></div>
+          <div class="meta" style="margin-top:8px">代码先过安全检查再进终端运行；会话最长 120 秒，长时间无输入输出会自动结束。</div>
+        </el-card>
       </el-col>
     </el-row>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { aiApi } from '../api'
 import { fetchAiMode } from '../utils/aiMode'
 import CodeEditor from '../components/CodeEditor.vue'
+import { Terminal } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import '@xterm/xterm/css/xterm.css'
 
 // 快捷指令示例（按语言给，点一下填入指令框）：每种语言挑它最典型的改法
 const PRESETS = {
@@ -96,8 +99,6 @@ const code = ref('')
 const instruction = ref('')
 const editing = ref(false)
 const proposal = ref(null)
-const running = ref(false)
-const runResult = ref(null)
 // 代码保存：片段列表、当前载入的片段、下拉里选中的片段
 const snippets = ref([])
 const currentId = ref(null)
@@ -106,20 +107,10 @@ const pickedId = ref(null)
 const saving = ref(false)
 let loadingSnippet = false
 
-const runStatusText = computed(() => ({
-  blocked: '安全检查未通过，未执行',
-  ok: '运行成功',
-  error: '运行出错',
-  timeout: '运行超时（已强制停止）',
-  compile_error: '编译失败',
-  unavailable: '该语言环境未在服务器安装'
-}[runResult.value?.status] || ''))
-
 // 切换语言时清空编辑器（默认空槽，不预置示例）；从片段载入触发的语言切换不走这里
 function loadSample() {
   if (loadingSnippet) return
   code.value = ''
-  runResult.value = null
   proposal.value = null
   currentId.value = null
   currentTitle.value = ''
@@ -139,7 +130,6 @@ async function newFile() {
   currentId.value = null
   currentTitle.value = ''
   pickedId.value = null
-  runResult.value = null
   proposal.value = null
 }
 
@@ -183,7 +173,6 @@ function onPickSnippet(id) {
   loadingSnippet = false
   currentId.value = s.id
   currentTitle.value = s.title
-  runResult.value = null
   proposal.value = null
 }
 
@@ -220,42 +209,125 @@ async function askEdit() {
 function applyEdit() {
   code.value = proposal.value.code
   proposal.value = null
-  runResult.value = null
   ElMessage.success('已应用到编辑器，可以点「运行代码」验证')
 }
 
-// 运行当前编辑器代码：走现成的安全检查 + 沙箱接口
-async function runCode() {
+// ===== 交互终端（xterm.js + WebSocket，后端 PTY 实时会话） =====
+const termHost = ref(null)
+const termState = ref('idle') // idle | running | done | blocked | error
+let term = null
+let fitAddon = null
+let ws = null
+let resizeObs = null
+
+const termHint = computed(() => ({
+  idle: '点「运行」后，在这里和程序实时对话',
+  running: '运行中：直接在终端里敲输入，回车确认',
+  done: '已结束，可改代码后再次运行',
+  blocked: '安全检查未通过，未执行',
+  error: '连接或运行出错'
+}[termState.value] || ''))
+
+// 懒初始化 xterm：挂到终端容器上，键盘输入转发给后端 PTY
+function ensureTerm() {
+  if (term) return
+  term = new Terminal({
+    fontSize: 13.5,
+    fontFamily: 'Consolas, Menlo, monospace',
+    theme: { background: '#0f172a', foreground: '#e5e7eb' },
+    cursorBlink: true
+  })
+  fitAddon = new FitAddon()
+  term.loadAddon(fitAddon)
+  term.open(termHost.value)
+  fitAddon.fit()
+  term.onData((data) => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'input', data }))
+    }
+  })
+  resizeObs = new ResizeObserver(() => {
+    fitAddon?.fit()
+    if (ws && ws.readyState === WebSocket.OPEN && term) {
+      ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }))
+    }
+  })
+  resizeObs.observe(termHost.value)
+}
+
+// 开始一次终端会话：连 WebSocket 后先发代码，之后就是实时输入输出
+function startTerminal() {
   if (!code.value.trim()) { ElMessage.warning('先写点代码再运行'); return }
-  running.value = true
-  runResult.value = null
-  try {
-    runResult.value = await aiApi.runCode(code.value, language.value)
-  } catch {
-    ElMessage.error('运行请求失败')
-  } finally {
-    running.value = false
+  ensureTerm()
+  stopTerminal()
+  term.clear()
+  termState.value = 'running'
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws'
+  const token = localStorage.getItem('edu_token') || ''
+  ws = new WebSocket(`${proto}://${location.host}/api/ai/terminal?token=${encodeURIComponent(token)}`)
+  ws.onopen = () => {
+    fitAddon?.fit()
+    ws.send(JSON.stringify({ language: language.value, code: code.value }))
+    ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }))
   }
+  ws.onmessage = (ev) => {
+    let msg
+    try { msg = JSON.parse(ev.data) } catch { return }
+    if (msg.type === 'output') {
+      term.write(msg.data)
+    } else if (msg.type === 'blocked') {
+      termState.value = 'blocked'
+      term.write('\r\n\x1b[31m安全检查未通过，未执行：\x1b[0m\r\n')
+      ;(msg.issues || []).forEach((it) => term.write(`\x1b[31m· 第 ${it.line} 行：${it.message}\x1b[0m\r\n`))
+    } else if (msg.type === 'compile_error' || msg.type === 'unavailable' || msg.type === 'timeout') {
+      termState.value = 'error'
+      term.write(`\r\n\x1b[31m${msg.message || msg.type}\x1b[0m\r\n`)
+    } else if (msg.type === 'exit') {
+      termState.value = 'done'
+      term.write(`\r\n\x1b[90m[进程结束，退出码 ${msg.code}]\x1b[0m\r\n`)
+    }
+  }
+  ws.onclose = () => { if (termState.value === 'running') termState.value = 'done' }
+  ws.onerror = () => {
+    if (termState.value === 'running') {
+      termState.value = 'error'
+      term.write('\r\n\x1b[31m[终端连接出错]\x1b[0m\r\n')
+    }
+  }
+  term.focus()
+}
+
+// 停止会话：关掉 WebSocket，后端随即强杀子进程
+function stopTerminal() {
+  if (ws) {
+    try { ws.close() } catch { /* 已关闭则忽略 */ }
+    ws = null
+  }
+  if (termState.value === 'running') termState.value = 'done'
 }
 
 onMounted(() => {
   fetchAiMode().then((m) => { if (m) source.value = m })
   loadSnippets()
+  ensureTerm()
+})
+
+onBeforeUnmount(() => {
+  stopTerminal()
+  resizeObs?.disconnect()
+  term?.dispose()
 })
 </script>
 
 <style scoped>
 .card-head { display: flex; align-items: center; justify-content: space-between; }
+.term-host { height: 300px; background: #0f172a; border-radius: 8px; padding: 6px 2px 6px 8px; }
+.term-host :deep(.xterm) { height: 100%; }
 .snippet-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .chips { margin: 8px 0 10px; display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { cursor: pointer; }
 .proposal { margin-top: 14px; border-top: 1px dashed #e5e7eb; padding-top: 12px; }
 .explain { margin: 4px 0 10px; line-height: 1.7; color: #374151; font-size: 14px; }
 .meta { color: #909399; font-size: 13px; }
-.run-box { margin-top: 12px; border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px 14px; background: #fbfcfe; }
 .run-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
-.run-issues { margin: 0 0 8px; padding-left: 18px; color: #dc2626; line-height: 1.8; font-size: 13.5px; }
-.run-out, .run-err { margin: 0 0 8px; background: #0f172a; padding: 10px 12px; border-radius: 8px; overflow: auto; max-height: 260px; font-family: Consolas, Menlo, monospace; font-size: 13px; white-space: pre-wrap; word-break: break-all; }
-.run-out { color: #d1fae5; }
-.run-err { color: #fca5a5; }
 </style>
