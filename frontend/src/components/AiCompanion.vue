@@ -135,7 +135,7 @@ defineExpose({ askWith })
 .panel-title { font-weight: 700; font-size: 15px; }
 .panel-sub { font-size: 12px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .panel-close { background: transparent; border: none; color: #fff; font-size: 20px; cursor: pointer; line-height: 1; padding: 0 2px; }
-.panel-body { flex: 1; overflow-y: auto; padding: 14px; background: #f7f8fc; display: flex; flex-direction: column; gap: 10px; }
+.panel-body { flex: 1; overflow-y: auto; padding: 14px; background: #f5f5f7; display: flex; flex-direction: column; gap: 10px; }
 .msg { display: flex; max-width: 92%; }
 .msg.me { flex-direction: column; align-self: flex-end; align-items: flex-end; }
 .msg.ai { flex-direction: row; align-self: flex-start; gap: 8px; }
@@ -148,7 +148,7 @@ defineExpose({ askWith })
 .src { font-size: 11px; color: #9ca3af; margin-top: 3px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 12px 0; }
 .chip { border: 1px solid #d2d2d7; background: #f5f5f7; color: #0071e3; border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
-.chip:hover { background: #e0e7ff; }
+.chip:hover { background: rgba(0, 113, 227, 0.1); }
 .panel-input { display: flex; gap: 8px; padding: 12px; }
 .panel-input input { flex: 1; border: 1px solid #d1d5db; border-radius: 10px; padding: 9px 12px; font-size: 13.5px; outline: none; min-width: 0; }
 .panel-input input:focus { border-color: #0071e3; }

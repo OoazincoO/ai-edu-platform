@@ -4,9 +4,8 @@
     <el-button link :icon="ArrowLeft" @click="router.back()">返回</el-button>
     <template v-if="course">
       <el-card class="head">
-        <img v-if="coverFor(course)" class="cover-banner" :src="coverFor(course)" :alt="course.title" />
-        <el-row :gutter="16">
-          <el-col :xs="24" :sm="16">
+        <el-row :gutter="20">
+          <el-col :xs="24" :sm="15">
             <h2 class="title">{{ course.title }}</h2>
             <div class="tags">
               <el-tag>{{ course.category }}</el-tag>
@@ -19,6 +18,7 @@
             <el-rate :model-value="course.rating" disabled allow-half show-score :score-template="String(course.rating || 0)" />
             <p class="meta">{{ course.learner_count }} 人在学</p>
             <p class="intro">{{ course.intro || '暂无简介' }}</p>
+            <p class="status-row"><span :class="['status-pill', (learnRecord || course.is_free) ? 'ok' : 'lock']">{{ learnRecord ? `✓ 已开始学习 · 已完成 ${doneCount}/${chapters.length} 章` : course.is_free ? '✓ 免费课程 · 已开放' : '付费课程 · 购买后解锁视频与讲义' }}</span></p>
             <div class="actions">
               <el-button v-if="!learnRecord" type="primary" size="large" @click="startLearning">
                 {{ course.is_free ? '开始学习' : '下单并开始学习' }}
@@ -34,7 +34,15 @@
               <el-button v-else-if="auth.isLoggedIn && course && !course.is_free" size="large" type="warning" plain disabled>课程知识评估（购买后开放）</el-button>
             </div>
           </el-col>
-          <el-col :xs="24" :sm="8">
+          <el-col :xs="24" :sm="9">
+            <div class="cover-panel">
+              <img v-if="coverFor(course)" :src="coverFor(course)" :alt="course.title" />
+              <div v-else class="cover-fallback">{{ (course.title || '课').slice(0, 2) }}</div>
+              <div class="cover-overlay">
+                <span class="cp-title">{{ course.title }}</span>
+                <span class="cp-sub">已完成 {{ doneCount }} / {{ chapters.length }} 章学习</span>
+              </div>
+            </div>
             <el-card shadow="never" class="teacher-card" v-if="teacher">
               <h4>讲师</h4>
               <p class="t-name">{{ teacher.name }} <el-tag size="small">{{ teacher.title || '' }}</el-tag></p>
@@ -514,12 +522,22 @@ onMounted(() => { load(); loadTeachCounts() })
 
 <style scoped>
 .head { margin-top: 8px; }
-.cover-banner { width: 100%; height: 210px; object-fit: cover; border-radius: 10px; margin-bottom: 16px; display: block; }
+.cover-panel { position: relative; border-radius: 18px; overflow: hidden; height: 196px; background: linear-gradient(120deg, #0071e3, #0090ff 55%, #64d2ff); }
+.cover-panel img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cover-fallback { height: 100%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 40px; font-weight: 700; letter-spacing: 4px; }
+.cover-overlay { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 16px 13px; display: flex; flex-direction: column; gap: 2px; color: #fff; background: linear-gradient(transparent, rgba(0, 0, 0, 0.52)); }
+.cp-title { font-size: 16.5px; font-weight: 700; letter-spacing: -0.01em; }
+.cp-sub { font-size: 12.5px; opacity: 0.88; }
+.status-row { margin: 4px 0 14px; }
+.status-pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 5px 13px; font-size: 13px; font-weight: 600; }
+.status-pill.ok { background: rgba(22, 163, 74, 0.1); color: #16a34a; }
+.status-pill.lock { background: #f5f5f7; color: #6e6e73; }
 .title { margin: 0 0 10px; }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .meta { color: #909399; font-size: 13px; }
 .intro { color: #606266; line-height: 1.7; white-space: pre-wrap; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.teacher-card { margin-top: 14px; }
 .teacher-card h4 { margin-top: 0; }
 .t-name { font-size: 16px; }
 .block { margin-top: 14px; }

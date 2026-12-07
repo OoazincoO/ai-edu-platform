@@ -2,13 +2,18 @@
      教师：布置作业/批改（可调 AI 批改建议）、组卷/成绩；学生：提交作业、参加考试、课程知识评估 -->
 <template>
   <div class="page">
+    <div class="teach-head">
+      <p class="eyebrow">{{ auth.canManage ? '教师工作台' : '学生学习中心' }}</p>
+      <h2 class="teach-title">作业、考试与知识评估</h2>
+      <p class="teach-sub">{{ auth.canManage ? '布置作业与考试、选定批改方式，学生提交后在这里批改与查成绩。' : '选择对应课程，交作业、参加考试，学完后生成你的课程知识评估。' }}</p>
+    </div>
     <el-alert type="info" :closable="false" class="scope-note"
       title="本模块收录你所参加课程内的全部作业与考试：学生看到自己已参加课程的作业与考试，教师管理自己名下课程的作业与考试。" />
     <el-alert v-if="courseFilter" type="success" class="scope-note" style="margin-top:10px"
       :title="`正在查看课程「${filterCourseName}」的作业与考试（从课程页跳转而来）`" closable @close="courseFilter = null" />
 
     <!-- ============ 教师 / 管理员 ============ -->
-    <el-tabs v-if="auth.canManage" v-model="tab">
+    <el-tabs v-if="auth.canManage" v-model="tab" class="seg-tabs">
       <el-tab-pane label="作业管理" name="t-assign">
         <div class="bar"><el-button type="primary" @click="openAssignEditor()">布置作业</el-button></div>
         <el-table :data="filteredAssignments" v-loading="loading" stripe>
@@ -48,7 +53,7 @@
     </el-tabs>
 
     <!-- ============ 学生 ============ -->
-    <el-tabs v-else v-model="tab">
+    <el-tabs v-else v-model="tab" class="seg-tabs">
       <el-tab-pane label="我的作业" name="s-assign">
         <el-table :data="filteredAssignments" v-loading="loading" stripe>
           <el-table-column prop="title" label="作业" min-width="160" />
@@ -429,6 +434,16 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.teach-head { margin: 4px 0 16px; }
+.eyebrow { color: #0071e3; font-weight: 600; font-size: 13.5px; margin: 0 0 6px; }
+.teach-title { margin: 0 0 6px; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; color: #1d1d1f; }
+.teach-sub { margin: 0; color: #6e6e73; font-size: 14.5px; }
+.seg-tabs :deep(.el-tabs__header) { margin: 0 0 18px; }
+.seg-tabs :deep(.el-tabs__nav-wrap::after) { display: none; }
+.seg-tabs :deep(.el-tabs__nav) { background: rgba(0, 0, 0, 0.05); border: none; border-radius: 999px; padding: 4px; }
+.seg-tabs :deep(.el-tabs__item) { border-radius: 999px; padding: 0 22px; height: 36px; line-height: 36px; color: #6e6e73; font-size: 14.5px; }
+.seg-tabs :deep(.el-tabs__item.is-active) { background: #fff; color: #1d1d1f; font-weight: 600; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14); }
+.seg-tabs :deep(.el-tabs__active-bar) { display: none; }
 .scope-note { margin-bottom: 14px; }
 .bar { margin-bottom: 12px; }
 .hint { color: #909399; font-size: 13px; }

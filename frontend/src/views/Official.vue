@@ -32,12 +32,25 @@
       </div>
       <!-- 平台界面示意（纯样式绘制） -->
       <div class="mock-window">
-        <div class="mock-bar"><span class="dot r" /><span class="dot y" /><span class="dot g" /><span class="mock-url">智课方舟 · 课程广场</span></div>
+        <div class="mock-bar"><span class="dot r" /><span class="dot y" /><span class="dot g" /><span class="mock-url">智课方舟 · 学习空间</span></div>
         <div class="mock-body">
-          <div class="mock-card" v-for="(c, i) in mockCourses" :key="i">
-            <div class="mock-cover" :style="{ background: c.g }">{{ c.t }}</div>
-            <div class="mock-line w70" /><div class="mock-line w45" />
-            <div class="mock-pill">开始学习</div>
+          <div class="mock-head">
+            <div>
+              <p class="mock-h-title">智课方舟 · 学习空间</p>
+              <p class="mock-h-sub">今日推荐路线：Python 基础 → 机器学习 → AI 工程师冲刺</p>
+            </div>
+            <span class="mock-online">小艾伴学在线</span>
+          </div>
+          <div class="mock-grid">
+            <div class="mock-card" v-for="c in courses.slice(0, 3)" :key="c.id">
+              <div class="mock-cover-wrap">
+                <img v-if="coverFor(c)" :src="coverFor(c)" class="mock-cover-img" alt="" />
+                <div v-else class="mock-cover" :style="{ background: gradFor(c.id) }">{{ (c.title || '课').slice(0, 2) }}</div>
+                <span class="mock-price">{{ c.is_free ? '免费' : '¥' + c.price }}</span>
+              </div>
+              <p class="mock-c-title">{{ c.title }}</p>
+              <p class="mock-c-meta">讲师：{{ c.teacher_name || '平台讲师' }} · ★ {{ c.rating ?? '—' }}</p>
+            </div>
           </div>
         </div>
       </div>
@@ -163,11 +176,9 @@ import { coverFor } from '../utils/covers'
 const router = useRouter()
 const courses = ref([])
 
-const mockCourses = [
-  { t: 'Py', g: 'linear-gradient(120deg,#0071e3,#0090ff 55%,#64d2ff)' },
-  { t: 'AI', g: 'linear-gradient(120deg,#5e5ce6,#bf5af2 60%,#ff375f)' },
-  { t: 'HC', g: 'linear-gradient(120deg,#30b0c7,#32ade6 55%,#64d2ff)' }
-]
+// 示意窗里无封面图课程的渐变兜底（按课程 id 轮换蓝系三色）
+const GRADS = ['linear-gradient(120deg,#0071e3,#0090ff 55%,#64d2ff)', 'linear-gradient(120deg,#0a84ff,#30b0c7 60%,#64d2ff)', 'linear-gradient(120deg,#0040dd,#0071e3 55%,#42a5f5)']
+function gradFor(id) { return GRADS[(Number(id) || 0) % GRADS.length] }
 
 function go(path) { router.push(path) }
 function scrollTop() { window.scrollTo({ top: 0, behavior: 'smooth' }) }
@@ -215,12 +226,23 @@ a { cursor: pointer; }
 
 /* 界面示意窗 */
 .mock-window { border: 1px solid #e3e3e6; border-bottom: none; border-radius: 20px 20px 0 0; overflow: hidden; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.10); text-align: left; }
-.mock-bar { display: flex; align-items: center; gap: 7px; background: #f5f5f7; padding: 11px 14px; border-bottom: 1px solid #e3e3e6; }
+.mock-bar { position: relative; display: flex; align-items: center; gap: 7px; background: #f5f5f7; padding: 11px 14px; border-bottom: 1px solid #e3e3e6; }
 .dot { width: 11px; height: 11px; border-radius: 999px; display: inline-block; }
 .dot.r { background: #ff5f57; } .dot.y { background: #febc2e; } .dot.g { background: #28c840; }
-.mock-url { margin-left: 10px; font-size: 12.5px; color: #86868b; }
-.mock-body { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; padding: 22px; background: #fff; }
+.mock-url { position: absolute; left: 50%; transform: translateX(-50%); background: #fff; border: 1px solid #e3e3e6; border-radius: 999px; padding: 3px 16px; font-size: 12.5px; color: #86868b; white-space: nowrap; }
+.mock-body { padding: 22px; background: #fff; }
+.mock-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
+.mock-h-title { margin: 0 0 3px; font-size: 16.5px; font-weight: 700; letter-spacing: -0.01em; }
+.mock-h-sub { margin: 0; font-size: 12.5px; color: #86868b; }
+.mock-online { flex: none; background: rgba(0, 113, 227, 0.1); color: #0071e3; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 4px 11px; }
+.mock-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .mock-card { border: 1px solid #e3e3e6; border-radius: 16px; padding: 12px; }
+.mock-cover-wrap { position: relative; border-radius: 12px; overflow: hidden; height: 92px; margin-bottom: 10px; }
+.mock-cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mock-cover { height: 100%; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; letter-spacing: 2px; }
+.mock-price { position: absolute; left: 8px; top: 8px; background: rgba(255, 255, 255, 0.88); color: #1d1d1f; font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
+.mock-c-title { margin: 0 0 3px; font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mock-c-meta { margin: 0; font-size: 12px; color: #86868b; }
 .mock-cover { height: 92px; border-radius: 12px; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; letter-spacing: 2px; margin-bottom: 12px; }
 .mock-line { height: 9px; border-radius: 5px; background: #e8e8ed; margin-bottom: 8px; }
 .mock-line.w70 { width: 70%; } .mock-line.w45 { width: 45%; }
@@ -286,8 +308,9 @@ a { cursor: pointer; }
 @media (max-width: 860px) {
   .s-links { display: none; }
   .hero { padding-top: 56px; }
-  .mock-body { grid-template-columns: 1fr; }
+  .mock-grid { grid-template-columns: 1fr; }
   .mock-card:nth-child(n+2) { display: none; }
+  .mock-head { flex-direction: column; }
   .two-col { grid-template-columns: 1fr; gap: 30px; }
   .trio { grid-template-columns: 1fr; }
   .sec { padding: 64px 16px; }
