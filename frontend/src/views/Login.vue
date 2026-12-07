@@ -3,7 +3,7 @@
   <div class="login-wrap">
     <el-card class="login-card">
       <div class="logo-badge"><el-icon :size="26"><Reading /></el-icon></div>
-      <h2 class="title">智慧教育平台</h2>
+      <h2 class="title">智课方舟</h2>
       <p class="sub">理论 · 实训 · 认证课程与实习就业 + AI 学习助手</p>
       <el-tabs v-model="tab" stretch>
         <el-tab-pane label="登录" name="login">

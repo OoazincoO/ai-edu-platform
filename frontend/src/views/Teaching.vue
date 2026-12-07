@@ -4,12 +4,14 @@
   <div class="page">
     <el-alert type="info" :closable="false" class="scope-note"
       title="本模块收录你所参加课程内的全部作业与考试：学生看到自己已参加课程的作业与考试，教师管理自己名下课程的作业与考试。" />
+    <el-alert v-if="courseFilter" type="success" class="scope-note" style="margin-top:10px"
+      :title="`正在查看课程「${filterCourseName}」的作业与考试（从课程页跳转而来）`" closable @close="courseFilter = null" />
 
     <!-- ============ 教师 / 管理员 ============ -->
     <el-tabs v-if="auth.canManage" v-model="tab">
       <el-tab-pane label="作业管理" name="t-assign">
         <div class="bar"><el-button type="primary" @click="openAssignEditor()">布置作业</el-button></div>
-        <el-table :data="assignments" v-loading="loading" stripe>
+        <el-table :data="filteredAssignments" v-loading="loading" stripe>
           <el-table-column prop="title" label="作业" min-width="160" />
           <el-table-column prop="course_title" label="课程" min-width="130" />
           <el-table-column label="截止" width="170"><template #default="{ row }">{{ fmtTime(row.deadline) || '不限期' }}</template></el-table-column>
@@ -27,7 +29,7 @@
 
       <el-tab-pane label="考试管理" name="t-exam">
         <div class="bar"><el-button type="primary" @click="openExamEditor()">新建考试</el-button></div>
-        <el-table :data="exams" v-loading="loading" stripe>
+        <el-table :data="filteredExams" v-loading="loading" stripe>
           <el-table-column prop="title" label="考试" min-width="160" />
           <el-table-column prop="course_title" label="课程" min-width="130" />
           <el-table-column label="题量/总分" width="110"><template #default="{ row }">{{ row.question_count }} 题 / {{ row.total_score }} 分</template></el-table-column>
@@ -47,7 +49,7 @@
     <!-- ============ 学生 ============ -->
     <el-tabs v-else v-model="tab">
       <el-tab-pane label="我的作业" name="s-assign">
-        <el-table :data="assignments" v-loading="loading" stripe>
+        <el-table :data="filteredAssignments" v-loading="loading" stripe>
           <el-table-column prop="title" label="作业" min-width="160" />
           <el-table-column prop="course_title" label="课程" min-width="130" />
           <el-table-column label="截止" width="170"><template #default="{ row }">{{ fmtTime(row.deadline) || '不限期' }}</template></el-table-column>
@@ -67,7 +69,7 @@
       </el-tab-pane>
 
       <el-tab-pane label="我的考试" name="s-exam">
-        <el-table :data="exams" v-loading="loading" stripe>
+        <el-table :data="filteredExams" v-loading="loading" stripe>
           <el-table-column prop="title" label="考试" min-width="160" />
           <el-table-column prop="course_title" label="课程" min-width="130" />
           <el-table-column label="题量/总分" width="110"><template #default="{ row }">{{ row.question_count }} 题 / {{ row.total_score }} 分</template></el-table-column>
@@ -82,7 +84,7 @@
 
       <el-tab-pane label="课程知识评估" name="s-assess">
         <p class="hint">学完一门课程的全部章节后，可生成 AI 课程知识评估：综合你的考试成绩、作业批改与章节完成情况，给出掌握度与薄弱点。</p>
-        <el-card v-for="c in myCourses" :key="c.course_id" class="assess-card" shadow="hover">
+        <el-card v-for="c in filteredCourses" :key="c.course_id" class="assess-card" shadow="hover">
           <div class="assess-head">
             <b>{{ c.course_title || ('课程 ' + c.course_id) }}</b>
             <span>
@@ -213,13 +215,24 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { courseApi, teachingApi } from '../api'
 import { useAuthStore } from '../store/auth'
 
 const router = useRouter()
+const route = useRoute()
+// 课程页「本课作业与考试」跳转通道带来的课程筛选（/teaching?course_id=）：只看该课的作业与考试，可关横幅清除
+const courseFilter = ref(route.query.course_id ? Number(route.query.course_id) : null)
+const filteredAssignments = computed(() => courseFilter.value ? assignments.value.filter((a) => a.course_id === courseFilter.value) : assignments.value)
+const filteredExams = computed(() => courseFilter.value ? exams.value.filter((e) => e.course_id === courseFilter.value) : exams.value)
+const filteredCourses = computed(() => courseFilter.value ? myCourses.value.filter((c) => c.course_id === courseFilter.value) : myCourses.value)
+const filterCourseName = computed(() => {
+  const hit = assignments.value.find((a) => a.course_id === courseFilter.value) || exams.value.find((e) => e.course_id === courseFilter.value)
+  const mc = myCourses.value.find((c) => c.course_id === courseFilter.value)
+  return (hit && hit.course_title) || (mc && mc.course_title) || '该课程'
+})
 const auth = useAuthStore()
 const tab = ref(auth.canManage ? 't-assign' : 's-assign')
 const loading = ref(false)

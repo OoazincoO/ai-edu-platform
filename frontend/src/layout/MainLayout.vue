@@ -5,7 +5,7 @@
       <div class="brand" @click="router.push('/')">
         <span class="brand-badge"><el-icon :size="20"><Reading /></el-icon></span>
         <span class="brand-meta">
-          <span class="brand-text">智慧教育平台</span>
+          <span class="brand-text">智课方舟</span>
           <span class="brand-sub">Edu AI Platform</span>
         </span>
       </div>

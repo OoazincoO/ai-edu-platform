@@ -115,7 +115,7 @@ export const teachingApi = {
   myResult: (id) => http.get(`/teaching/exams/${id}/my-result`),
   listAttempts: (id) => http.get(`/teaching/exams/${id}/attempts`),
   generateAssessment: (courseId) => http.post(`/teaching/courses/${courseId}/assessment`, {}, { timeout: AI_TIMEOUT }),
-  getAssessment: (courseId) => http.get(`/teaching/courses/${courseId}/assessment`)
+  getAssessment: (courseId) => http.get(`/teaching/courses/${courseId}/assessment`, { silent: true })
 }
 
 export const adminApi = {

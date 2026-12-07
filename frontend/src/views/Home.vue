@@ -3,7 +3,7 @@
   <div class="page home">
     <!-- Hero：品牌横幅 + 课程搜索（提交后跳课程广场并带上关键词） -->
     <section class="hero">
-      <h1 class="hero-title">智慧教育平台</h1>
+      <h1 class="hero-title">智课方舟</h1>
       <p class="hero-sub">课程学习 · 实习就业 · AI 陪练，一站式成长平台</p>
       <div class="hero-search">
         <el-input v-model="keyword" placeholder="搜课程名 / 讲师名" size="large" clearable
@@ -78,7 +78,7 @@
       <el-empty v-if="!loadingJobs && hotJobs.length === 0" description="暂无岗位" />
     </section>
 
-    <p class="foot">智慧教育平台 · 学得会，也找得到方向</p>
+    <p class="foot">智课方舟 · 学得会，也找得到方向</p>
   </div>
 </template>
 

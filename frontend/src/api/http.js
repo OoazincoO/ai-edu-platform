@@ -66,7 +66,8 @@ http.interceptors.response.use(
         ElMessage.error('登录已失效，请重新登录')
         window.location.href = '/login'
       }
-    } else {
+    } else if (!error.config?.silent) {
+      // silent 请求（如静默拉取尚未生成的评估）不弹全局错误提示，由调用方自行处理
       ElMessage.error(typeof detail === 'string' ? detail : (error.message || '请求失败'))
     }
     return Promise.reject(error)

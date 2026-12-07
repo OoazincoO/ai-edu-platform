@@ -28,6 +28,7 @@
                 <el-icon><Star /></el-icon>{{ isFavorite ? '已收藏' : '收藏' }}
               </el-button>
               <el-button size="large" type="primary" plain @click="router.push({ path: '/ai/chat', query: { course_id: id } })">向 AI 提问</el-button>
+              <el-button size="large" type="success" plain @click="router.push({ path: '/teaching', query: { course_id: id } })">{{ teachLabel }}</el-button>
             </div>
           </el-col>
           <el-col :xs="24" :sm="8">
@@ -172,7 +173,7 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
-import { aiApi, courseApi } from '../api'
+import { aiApi, courseApi, teachingApi } from '../api'
 import { useAuthStore } from '../store/auth'
 import { coverFor } from '../utils/covers'
 import AiCompanion from '../components/AiCompanion.vue'
@@ -202,6 +203,20 @@ const contentLocked = ref(false)
 const commentForm = reactive({ rating: 5, content: '' })
 // 当前用户在本课已有的评论（一人一评，有则再次提交为更新）
 const myComment = computed(() => comments.value.find((cm) => auth.user && cm.user_id === auth.user.id) || null)
+
+// 本课作业与考试数量（跳转通道按钮文案；拉不到时只显示入口名）
+const teachCounts = ref(null)
+const teachLabel = computed(() => teachCounts.value ? `本课作业与考试（作业 ${teachCounts.value.a} · 考试 ${teachCounts.value.e}）` : '本课作业与考试')
+async function loadTeachCounts() {
+  if (!auth.isLoggedIn) return
+  try {
+    const [as, es] = await Promise.all([teachingApi.listAssignments(), teachingApi.listExams()])
+    teachCounts.value = {
+      a: (as.items || []).filter((x) => x.course_id === id).length,
+      e: (es.items || []).filter((x) => x.course_id === id).length,
+    }
+  } catch { /* 入口照常显示 */ }
+}
 
 // AI 伴学悬浮窗组件引用与同体系进阶推荐课程
 const companionRef = ref(null)
@@ -458,7 +473,7 @@ async function submitComment() {
 }
 
 // 页面挂载时加载课程详情
-onMounted(load)
+onMounted(() => { load(); loadTeachCounts() })
 </script>
 
 <style scoped>
