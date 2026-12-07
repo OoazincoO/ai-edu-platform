@@ -1,4 +1,4 @@
-<!-- 页面用途：智课方舟官网主页（对外展示，免登录访问）：Apple 式营销页，含主视觉、平台数据、小艾伴学、课程展示、编程工坊、作业考试评估与实习就业区块，数据取自公开课程接口 -->
+<!-- 页面用途：智课方舟官网主页（对外展示，免登录访问）：Apple 式营销页，含主视觉、平台数据、小艾伴学、课程展示、编程工坊、作业考试评估、作业批改、三角色与实习就业区块，数据取自公开课程接口 -->
 <template>
   <div class="site">
     <!-- 官网导航：毛玻璃细栏 -->
@@ -151,6 +151,74 @@
           <div class="trio-card">
             <h3>知识评估</h3>
             <p>学完全部章节才能生成：考试、作业、完成度三项加权，给出掌握分数和逐章薄弱点。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 作业批改（炭灰场） -->
+    <section class="sec band-charcoal">
+      <div class="sec-in">
+        <h2 class="sec-title light center">作业批改，方式你定。</h2>
+        <p class="dsub">教师发布作业时可选批改方式：代码自动运行判分、教师人工评阅，或两者结合。新作业与考试安排一发布，学生首页立刻收到通知。</p>
+        <div class="dtrio">
+          <div class="dcard">
+            <h3>提交</h3>
+            <ul>
+              <li>代码作业直接在内置环境里写与运行</li>
+              <li>提交前可自测，不交一跑就错的版本</li>
+              <li>截止时间与新通知在首页醒目提醒</li>
+            </ul>
+          </div>
+          <div class="dcard">
+            <h3>批改</h3>
+            <ul>
+              <li>代码先过 AST 安全检查，再进容器隔离运行</li>
+              <li>3 秒超时保护，异常运行自动终止</li>
+              <li>支持多语言代码运行与自动判分</li>
+            </ul>
+          </div>
+          <div class="dcard">
+            <h3>反馈</h3>
+            <ul>
+              <li>分数与评语回到作业页，随时可查</li>
+              <li>课程页设有评估通道，学完能反馈</li>
+              <li>学习进度与课程目录保持同步</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 三种角色（黑场） -->
+    <section class="sec dark">
+      <div class="sec-in">
+        <h2 class="sec-title light center">三种角色，一个平台。</h2>
+        <p class="dsub">学生学、教师教、管理员审——每个人登录后只看到与自己有关的内容。</p>
+        <div class="dtrio">
+          <div class="dcard on-black">
+            <h3>学生</h3>
+            <ul>
+              <li>登录直达学习首页，接着上次进度学</li>
+              <li>视频、讲义、作业、考试通知一处齐全</li>
+              <li>小艾答疑只引用已购课程内容</li>
+            </ul>
+          </div>
+          <div class="dcard on-black">
+            <h3>教师</h3>
+            <ul>
+              <li>后台只显示自己名下的课程</li>
+              <li>章节、视频、讲义与作业自主维护</li>
+              <li>教师身份在线申请，管理员审核开通</li>
+            </ul>
+          </div>
+          <div class="dcard on-black">
+            <h3>管理员</h3>
+            <ul>
+              <li>教师申请审核与账号管理</li>
+              <li>课程与平台内容总览</li>
+              <li>付费内容权限由系统按购买状态下发</li>
+            </ul>
           </div>
         </div>
       </div>
@@ -334,6 +402,18 @@ a { cursor: pointer; }
 .trio-card h3 { margin: 0 0 10px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
 .trio-card p { margin: 0; color: #6e6e73; font-size: 14.5px; line-height: 1.65; }
 
+/* 深色清单三卡（作业批改 / 三种角色） */
+.band-charcoal { background: #161617; }
+.dsub { color: #a1a1a6; font-size: 17px; line-height: 1.6; text-align: center; max-width: 720px; margin: 0 auto; }
+.dtrio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 44px; text-align: left; }
+.dcard { background: #232326; border-radius: 20px; padding: 28px 26px 14px; }
+.dcard.on-black { background: #161617; }
+.dcard h3 { margin: 0 0 8px; font-size: 21px; font-weight: 700; letter-spacing: -0.01em; color: #f5f5f7; }
+.dcard ul { list-style: none; margin: 0; padding: 0; }
+.dcard li { position: relative; color: #d6d6da; font-size: 14.5px; line-height: 1.55; padding: 11px 0 11px 18px; border-bottom: 1px solid rgba(255, 255, 255, 0.09); }
+.dcard li:last-child { border-bottom: none; }
+.dcard li::before { content: ''; position: absolute; left: 0; top: 19px; width: 6px; height: 6px; border-radius: 999px; background: #2997ff; }
+
 .cta-band { padding: 80px 20px; }
 .s-footer { background: #f5f5f7; border-top: 1px solid #d2d2d7; padding: 26px 20px 34px; text-align: center; }
 .s-footer p { margin: 0 0 6px; font-size: 12.5px; color: #6e6e73; }
@@ -347,6 +427,7 @@ a { cursor: pointer; }
   .mock-head { flex-direction: column; }
   .two-col { grid-template-columns: 1fr; gap: 30px; }
   .trio { grid-template-columns: 1fr; }
+  .dtrio { grid-template-columns: 1fr; }
   .sec { padding: 64px 16px; }
 }
 </style>
