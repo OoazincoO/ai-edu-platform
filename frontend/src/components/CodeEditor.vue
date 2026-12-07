@@ -7,7 +7,7 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Compartment, EditorState } from '@codemirror/state'
-import { EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view'
+import { EditorView, highlightActiveLine, keymap, lineNumbers, placeholder } from '@codemirror/view'
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
 import { python } from '@codemirror/lang-python'
 import { java } from '@codemirror/lang-java'
@@ -40,6 +40,7 @@ onMounted(() => {
       extensions: [
         lineNumbers(),
         highlightActiveLine(),
+        placeholder('在这里写代码…'),
         oneDark,
         keymap.of([...defaultKeymap, indentWithTab]),
         langComp.of(langExt(props.language)),

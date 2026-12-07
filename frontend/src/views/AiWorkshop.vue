@@ -23,6 +23,7 @@
             </div>
           </template>
           <div class="snippet-bar">
+            <el-button plain @click="newFile">新建代码文件</el-button>
             <el-button type="primary" plain :loading="saving" @click="saveCode">保存代码</el-button>
             <el-select v-model="pickedId" clearable placeholder="我的代码片段" style="width:240px" @change="onPickSnippet">
               <el-option v-for="s in snippets" :key="s.id" :label="`${s.title}（${s.language}）`" :value="s.id" />
@@ -79,14 +80,6 @@ import { aiApi } from '../api'
 import { fetchAiMode } from '../utils/aiMode'
 import CodeEditor from '../components/CodeEditor.vue'
 
-// 各语言的起始示例（与运行环境的约定一致：Java 入口类名为 Main）
-const SAMPLES = {
-  Python: 'def two_sum(nums, target):\n    seen = {}\n    for i, n in enumerate(nums):\n        if target - n in seen:\n            return [seen[target - n], i]\n        seen[n] = i\n    return []\n\nprint(two_sum([2, 7, 11, 15], 9))\n',
-  Java: 'public class Main {\n    public static void main(String[] args) {\n        int[] nums = {2, 7, 11, 15};\n        int target = 9;\n        for (int i = 0; i < nums.length; i++) {\n            for (int j = i + 1; j < nums.length; j++) {\n                if (nums[i] + nums[j] == target) {\n                    System.out.println(i + ", " + j);\n                }\n            }\n        }\n    }\n}\n',
-  C: '#include <stdio.h>\n\nint main() {\n    int nums[] = {2, 7, 11, 15};\n    int target = 9;\n    for (int i = 0; i < 4; i++) {\n        for (int j = i + 1; j < 4; j++) {\n            if (nums[i] + nums[j] == target) {\n                printf("%d, %d\\n", i, j);\n            }\n        }\n    }\n    return 0;\n}\n',
-  'C++': '#include <iostream>\n#include <vector>\nusing namespace std;\n\nint main() {\n    vector<int> nums = {2, 7, 11, 15};\n    int target = 9;\n    for (int i = 0; i < (int)nums.size(); i++) {\n        for (int j = i + 1; j < (int)nums.size(); j++) {\n            if (nums[i] + nums[j] == target) {\n                cout << i << ", " << j << endl;\n            }\n        }\n    }\n    return 0;\n}\n',
-  JavaScript: 'function twoSum(nums, target) {\n  const seen = new Map();\n  for (let i = 0; i < nums.length; i++) {\n    if (seen.has(target - nums[i])) {\n      return [seen.get(target - nums[i]), i];\n    }\n    seen.set(nums[i], i);\n  }\n  return [];\n}\n\nconsole.log(twoSum([2, 7, 11, 15], 9));\n'
-}
 // 快捷指令示例（按语言给，点一下填入指令框）：每种语言挑它最典型的改法
 const PRESETS = {
   Python: ['给关键步骤加上中文注释', '改成列表推导式的写法', '加上输入校验和异常处理', '把循环改成递归写法'],
@@ -99,7 +92,7 @@ const presets = computed(() => PRESETS[language.value] || PRESETS.Python)
 
 const source = ref('rule-mock')
 const language = ref('Python')
-const code = ref(SAMPLES.Python)
+const code = ref('')
 const instruction = ref('')
 const editing = ref(false)
 const proposal = ref(null)
@@ -122,15 +115,32 @@ const runStatusText = computed(() => ({
   unavailable: '该语言环境未在服务器安装'
 }[runResult.value?.status] || ''))
 
-// 切换语言时载入该语言示例；从片段载入触发的语言切换不走这里（会把片段冲掉）
+// 切换语言时清空编辑器（默认空槽，不预置示例）；从片段载入触发的语言切换不走这里
 function loadSample() {
   if (loadingSnippet) return
-  code.value = SAMPLES[language.value]
+  code.value = ''
   runResult.value = null
   proposal.value = null
   currentId.value = null
   currentTitle.value = ''
   pickedId.value = null
+}
+
+// 新建代码文件：清空编辑器开一个空槽；有未保存代码时先确认，防手滑清掉
+async function newFile() {
+  if (code.value.trim()) {
+    try {
+      await ElMessageBox.confirm('当前编辑器里有代码，新建会清掉它；没保存的话先点「保存代码」。', '新建代码文件', {
+        confirmButtonText: '还是新建', cancelButtonText: '先不建', type: 'warning'
+      })
+    } catch { return }
+  }
+  code.value = ''
+  currentId.value = null
+  currentTitle.value = ''
+  pickedId.value = null
+  runResult.value = null
+  proposal.value = null
 }
 
 // 拉取当前账号保存的片段列表
