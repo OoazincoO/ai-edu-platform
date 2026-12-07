@@ -5,12 +5,16 @@
 程序打印一句、学生敲一行，input()/scanf/Scanner 都能实时来回。
 
 安全口径与一次性运行完全一致：先过 code_runner.check_code 静态检查，
-通过后才在 PTY 下启动子进程；子进程仍受同一套 rlimit 资源上限约束，
-另外加三道会话级护栏——单会话最长 120 秒、空闲 90 秒自动终止、输出
-总量上限（防死循环刷屏）。同一账号同时只保留一个会话，新开终止旧的。
+通过后才在 PTY 下启动进程；隔离模式同样由 CODE_RUNNER 决定——
+subprocess 模式下子进程受同一套 rlimit 资源上限约束；docker 模式下
+PTY 桥接 docker CLI、学生代码跑在一次性容器内（断网/限额/只读根
+文件系统），会话结束按容器名 kill 防孤儿容器。另外加三道会话级
+护栏——单会话最长 120 秒、空闲 90 秒自动终止、输出总量上限
+（防死循环刷屏）。同一账号同时只保留一个会话，新开终止旧的。
 
-已知边界：PTY 不是容器级隔离（与代码运行环境同一口径，答辩如实说明）；
-停止会话靠页面「停止」按钮或断开连接强杀整个进程组。
+已知边界：docker 模式下终端尺寸以会话启动时的 PTY 尺寸为准，运行中
+改窗口大小不一定同步进容器；停止会话靠页面「停止」按钮或断开连接
+强杀整个进程组（docker 模式另加 docker kill 点名容器）。
 """
 import asyncio
 import codecs
@@ -44,10 +48,20 @@ def _set_winsize(fd, cols, rows):
 
 
 def kill_session(user_id):
-    """终止并清理某账号的当前会话（进程组强杀 + 关 PTY + 删临时目录）。"""
+    """终止并清理某账号的当前会话（进程组强杀 + 关 PTY + 删临时目录）。
+
+    docker 模式必须先按容器名 docker kill：只杀 docker CLI 的话容器
+    会脱离桥接继续运行成孤儿，--rm 也不会触发。
+    """
     session = _sessions.pop(user_id, None)
     if not session:
         return
+    if session.get("container"):
+        try:
+            subprocess.run(["docker", "kill", session["container"]],
+                           capture_output=True, timeout=10)
+        except Exception:
+            pass
     proc = session["proc"]
     try:
         if proc.poll() is None:
@@ -72,7 +86,7 @@ def spawn_session(user_id, language, code):
     """
     kill_session(user_id)
     td = tempfile.mkdtemp(prefix="edu-term-")
-    cmd, mem_mb, error = code_runner.build_command(language, code, td)
+    cmd, mem_mb, error, container = code_runner.build_command(language, code, td)
     if error:
         shutil.rmtree(td, ignore_errors=True)
         return None, error
@@ -84,11 +98,14 @@ def spawn_session(user_id, language, code):
         proc = subprocess.Popen(
             cmd, cwd=td, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd,
             env=env, start_new_session=True,
+            # docker 模式下限额由容器参数承担，宿主侧的 docker CLI 不再套
+            # rlimit（RLIMIT_AS 等会误伤 Go 编写的 CLI 本身）
             preexec_fn=(code_runner.make_preexec(MAX_SESSION_SECONDS + 30, mem_mb)
-                        if os.name == "posix" else None))
+                        if os.name == "posix" and not container else None))
     finally:
         os.close(slave_fd)
     session = {"proc": proc, "master_fd": master_fd, "td": td,
+               "container": container,
                "started": time.time(), "last_active": time.time(),
                "out_bytes": 0}
     _sessions[user_id] = session

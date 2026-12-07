@@ -10,13 +10,15 @@
    逃逸）；其余语言用危险模式扫描（系统命令、进程派生、网络、文件等
    关键字面量匹配，属启发式拦截）。同时限制代码长度，Python 另限
    语法树规模，防解析层面的资源耗尽。
-2. 沙箱运行（检查通过后）：独立子进程在空临时目录中编译/运行，
-   环境变量只保留最小集合；POSIX 下用 rlimit 限制 CPU 时间、内存、
-   单文件大小与打开文件数；墙钟超时强杀，输出超限截断。服务器未安装
-   某语言工具链时如实返回 unavailable，不假装能跑。
-
-定位说明：这是课程项目级的沙箱（静态检查 + 子进程 + 资源上限），
-不是容器级隔离；答辩口径如实说明，生产环境应再上容器/微虚拟机隔离。
+2. 隔离运行（检查通过后）：两种模式，环境变量 CODE_RUNNER 切换——
+   - subprocess（默认，零依赖）：独立子进程在空临时目录中编译/运行，
+     环境变量只保留最小集合；POSIX 下用 rlimit 限制 CPU 时间、内存、
+     单文件大小与打开文件数；墙钟超时强杀，输出超限截断。服务器未安装
+     某语言工具链时如实返回 unavailable，不假装能跑。
+   - docker（生产）：每次运行起一个一次性容器（镜像 edu-sandbox，
+     见 backend/sandbox/Dockerfile），断网、内存/CPU/进程数限额、
+     只读根文件系统、非 root 用户运行，跑完即焚；Docker 未启动或
+     镜像缺失时如实返回 unavailable，绝不静默降级到子进程模式。
 """
 import ast
 import os
@@ -26,6 +28,9 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
+
+from .config import CODE_RUNNER, SANDBOX_IMAGE
 
 MAX_CODE_LEN = 6000          # 代码最长字符数（与 RunCodeIn 的 Field 上限一致）
 MAX_AST_NODES = 3000         # Python 语法树节点上限，防超大代码耗解析资源
@@ -163,21 +168,65 @@ def make_preexec(cpu_seconds: int, mem_mb):
     return _make_preexec(cpu_seconds, mem_mb)
 
 
-def build_command(language: str, code: str, td: str):
-    """为交互终端准备启动命令：写源码、C/C++ 先编译，返回 (cmd, mem_mb, error)。
+def _build_command_docker(language: str, code: str, td: str):
+    """docker 模式下为交互终端准备启动命令，返回 (cmd, mem_mb, error, container)。
 
-    error 为 None 表示可运行；否则是 (status, message)，status 口径与
-    一次性运行一致（unavailable / compile_error / timeout）。Java 走源码
-    文件模式直接运行，编译错误会像真实终端一样打印在终端里。
+    终端进程本体是 docker CLI（PTY 桥接它），真正的学生代码跑在容器内；
+    container 是容器名，会话结束时终端层据此 docker kill，防容器变孤儿。
+    C/C++ 的编译也在容器里完成（编译产物落在挂载的工作目录里）。
     """
+    if not docker_ready():
+        return None, None, ("unavailable",
+                            "容器运行环境未就绪：服务器 Docker 未启动或沙箱镜像缺失"), None
+    os.chmod(td, 0o777)  # 容器以 nobody 运行，需要能读写挂载的工作目录
+    name = f"edu-term-{uuid.uuid4().hex[:12]}"
+    if language == "Python":
+        _write(td, "main.py", code)
+        inner = ["python3", "-I", "-u", "main.py"]
+    elif language == "JavaScript":
+        _write(td, "main.js", code)
+        inner = ["node", "main.js"]
+    elif language in ("C", "C++"):
+        tool = "gcc" if language == "C" else "g++"
+        src = "main.c" if language == "C" else "main.cpp"
+        _write(td, src, code)
+        comp_cmd = ([tool, "-O2", "-std=c11", "-o", "app", src, "-lm"] if language == "C"
+                    else [tool, "-O2", "-std=c++17", "-o", "app", src])
+        try:
+            comp = _docker_exec(comp_cmd, td, COMPILE_TIMEOUT, mem_mb=512)
+        except subprocess.TimeoutExpired:
+            return None, None, ("timeout", "编译超时，已强制停止"), None
+        if comp.returncode != 0:
+            return None, None, ("compile_error",
+                                (comp.stderr or "")[:2000] or "编译失败"), None
+        inner = ["./app"]
+    elif language == "Java":
+        _write(td, "Main.java", code)
+        inner = ["java", "-Xmx256m", "Main.java"]
+    else:
+        return None, None, ("unavailable", f"暂不支持 {language}"), None
+    cmd = _docker_run_args(name, td, 512, "1.0", tty=True) + [SANDBOX_IMAGE] + inner
+    return cmd, None, None, name
+
+
+def build_command(language: str, code: str, td: str):
+    """为交互终端准备启动命令：写源码、C/C++ 先编译。
+
+    返回 (cmd, mem_mb, error, container)：error 为 None 表示可运行；否则是
+    (status, message)，status 口径与一次性运行一致（unavailable /
+    compile_error / timeout）。container 仅 docker 模式有值（容器名）。
+    Java 走源码文件模式直接运行，编译错误会像真实终端一样打印在终端里。
+    """
+    if runner_mode() == "docker":
+        return _build_command_docker(language, code, td)
     if language == "Python":
         script = _write(td, "main.py", code)
-        return [sys.executable, "-I", "-u", script], 512, None
+        return [sys.executable, "-I", "-u", script], 512, None, None
     if language == "JavaScript":
         if not shutil.which("node"):
-            return None, None, ("unavailable", "服务器尚未安装 Node.js，该语言环境不可用")
+            return None, None, ("unavailable", "服务器尚未安装 Node.js，该语言环境不可用"), None
         script = _write(td, "main.js", code)
-        return ["node", "--max-old-space-size=256", script], None, None
+        return ["node", "--max-old-space-size=256", script], None, None, None
     if language in ("C", "C++"):
         tool = "gcc" if language == "C" else "g++"
         if not shutil.which(tool):
@@ -189,16 +238,16 @@ def build_command(language: str, code: str, td: str):
         try:
             comp = _exec(cmd, td, COMPILE_TIMEOUT)
         except subprocess.TimeoutExpired:
-            return None, None, ("timeout", "编译超时，已强制停止")
+            return None, None, ("timeout", "编译超时，已强制停止"), None
         if comp.returncode != 0:
-            return None, None, ("compile_error", (comp.stderr or "")[:2000] or "编译失败")
-        return [app], 512, None
+            return None, None, ("compile_error", (comp.stderr or "")[:2000] or "编译失败"), None
+        return [app], 512, None, None
     if language == "Java":
         if not shutil.which("java"):
-            return None, None, ("unavailable", "服务器尚未安装 JDK（java 命令），该语言环境不可用")
+            return None, None, ("unavailable", "服务器尚未安装 JDK（java 命令），该语言环境不可用"), None
         _write(td, "Main.java", code)
-        return ["java", "-Xmx256m", "Main.java"], None, None
-    return None, None, ("unavailable", f"暂不支持 {language}")
+        return ["java", "-Xmx256m", "Main.java"], None, None, None
+    return None, None, ("unavailable", f"暂不支持 {language}"), None
 
 
 def _truncate(text: str) -> str:
@@ -222,6 +271,114 @@ def _exec(cmd, cwd, timeout, mem_mb=512):
         preexec_fn=_make_preexec(timeout + 5, mem_mb) if os.name == "posix" else None)
 
 
+# ---------------------------------------------------------------------------
+# docker 模式：一次性容器隔离运行（CODE_RUNNER=docker 时启用）
+# ---------------------------------------------------------------------------
+
+def runner_mode() -> str:
+    """当前隔离模式：docker 或 subprocess（随运行结果回传，供界面如实标注）。"""
+    return "docker" if CODE_RUNNER == "docker" else "subprocess"
+
+
+_docker_ready_cache = {"at": 0.0, "ok": False}
+
+
+def docker_ready() -> bool:
+    """Docker 守护进程在跑且沙箱镜像存在才算就绪（结果缓存 60 秒）。"""
+    now = time.time()
+    if now - _docker_ready_cache["at"] < 60:
+        return _docker_ready_cache["ok"]
+    ok = False
+    if shutil.which("docker"):
+        try:
+            info = subprocess.run(["docker", "info", "--format", "{{.ServerVersion}}"],
+                                  capture_output=True, text=True, timeout=8)
+            img = subprocess.run(["docker", "image", "inspect", SANDBOX_IMAGE],
+                                 capture_output=True, text=True, timeout=8)
+            ok = info.returncode == 0 and img.returncode == 0
+        except Exception:
+            ok = False
+    _docker_ready_cache.update(at=now, ok=ok)
+    return ok
+
+
+def _docker_run_args(name, td, mem_mb, cpus, tty=False):
+    """一次性容器的公共隔离参数：断网、内存/CPU/进程限额、只读根文件
+    系统、丢弃全部 capabilities、非 root 用户；工作目录以宿主临时目录
+    挂载到 /work（编译产物与源码都在里面，容器销毁不影响宿主）。"""
+    args = ["docker", "run", "--rm"]
+    if tty:
+        args += ["-i", "-t"]
+    args += ["--name", name,
+             "--network", "none",
+             "--memory", f"{mem_mb}m", "--memory-swap", f"{mem_mb}m",
+             "--cpus", str(cpus), "--pids-limit", "128",
+             "--read-only", "--tmpfs", "/tmp:rw,size=64m",
+             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+             "--user", "65534:65534",
+             "-e", "LANG=C.UTF-8", "-e", "PYTHONIOENCODING=utf-8",
+             "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "HOME=/tmp",
+             "-e", "TERM=xterm-256color",
+             "-v", f"{td}:/work", "-w", "/work"]
+    return args
+
+
+def _docker_exec(inner_cmd, td, timeout, mem_mb=256, cpus="0.5"):
+    """在一次性容器里执行 inner_cmd，返回 CompletedProcess。
+
+    超时先 kill 容器再抛 TimeoutExpired（只杀 docker CLI 的话容器会
+    变孤儿继续跑，必须按容器名点名 kill）。"""
+    name = f"edu-run-{uuid.uuid4().hex[:12]}"
+    cmd = _docker_run_args(name, td, mem_mb, cpus) + [SANDBOX_IMAGE] + inner_cmd
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            subprocess.run(["docker", "kill", name],
+                           capture_output=True, timeout=10)
+        except Exception:
+            pass
+        raise
+
+
+def _execute_docker(language: str, code: str, td: str, timeout: int):
+    """docker 模式的编译+运行，返回口径与 _execute_local 完全一致。"""
+    if not docker_ready():
+        return "unavailable", "", ("容器运行环境未就绪：服务器 Docker 未启动或沙箱镜像 "
+                                   f"{SANDBOX_IMAGE} 缺失（已如实报错，未降级到子进程模式）")
+    os.chmod(td, 0o777)  # 容器以 nobody 运行，需要能读写挂载的工作目录
+    if language == "Python":
+        _write(td, "main.py", code)
+        proc = _docker_exec(["python3", "-I", "-u", "main.py"], td, timeout)
+        return ("ok" if proc.returncode == 0 else "error"), proc.stdout, proc.stderr
+    if language == "JavaScript":
+        _write(td, "main.js", code)
+        proc = _docker_exec(["node", "--max-old-space-size=256", "main.js"], td, timeout)
+        return ("ok" if proc.returncode == 0 else "error"), proc.stdout, proc.stderr
+    if language in ("C", "C++"):
+        tool = "gcc" if language == "C" else "g++"
+        src = "main.c" if language == "C" else "main.cpp"
+        _write(td, src, code)
+        comp_cmd = ([tool, "-O2", "-std=c11", "-o", "app", src, "-lm"] if language == "C"
+                    else [tool, "-O2", "-std=c++17", "-o", "app", src])
+        try:
+            comp = _docker_exec(comp_cmd, td, COMPILE_TIMEOUT, mem_mb=512)
+        except subprocess.TimeoutExpired:
+            return "timeout", "", "编译超时，已强制停止"
+        if comp.returncode != 0:
+            return "compile_error", comp.stdout, comp.stderr
+        proc = _docker_exec(["./app"], td, timeout)
+        return ("ok" if proc.returncode == 0 else "error"), proc.stdout, proc.stderr
+    if language == "Java":
+        _write(td, "Main.java", code)
+        proc = _docker_exec(["java", "-Xmx256m", "Main.java"], td, timeout, mem_mb=512)
+        err = proc.stderr or ""
+        if proc.returncode != 0 and ("error:" in err or "Error:" in err) and "Exception" not in err:
+            return "compile_error", proc.stdout, err
+        return ("ok" if proc.returncode == 0 else "error"), proc.stdout, err
+    return "unavailable", "", f"暂不支持 {language}"
+
+
 def _write(td, name, code):
     path = os.path.join(td, name)
     with open(path, "w", encoding="utf-8") as f:
@@ -229,8 +386,8 @@ def _write(td, name, code):
     return path
 
 
-def _execute(language: str, code: str, td: str, timeout: int):
-    """编译（按需）并运行，返回 (status, stdout, stderr)。
+def _execute_local(language: str, code: str, td: str, timeout: int):
+    """subprocess 模式的编译+运行（宿主子进程 + rlimit），返回 (status, stdout, stderr)。
 
     status ∈ ok | error | timeout | compile_error | unavailable
     """
@@ -276,17 +433,25 @@ def _execute(language: str, code: str, td: str, timeout: int):
     return "unavailable", "", f"暂不支持 {language}"
 
 
+def _execute(language: str, code: str, td: str, timeout: int):
+    """按 CODE_RUNNER 分发到 docker 容器或宿主子进程实现，返回口径一致。"""
+    if runner_mode() == "docker":
+        return _execute_docker(language, code, td, timeout)
+    return _execute_local(language, code, td, timeout)
+
+
 def run_code(code: str, language: str = "Python", timeout: int = None) -> dict:
     """先安全检查、通过后在沙箱子进程中编译/运行，返回结构化结果。
 
     返回：{status: blocked|ok|error|timeout|compile_error|unavailable,
-           issues, stdout, stderr, duration_ms}
+           issues, stdout, stderr, duration_ms, runner}
+    runner 是本次实际使用的隔离模式（docker|subprocess），供前端如实标注。
     """
     started = time.time()
     issues = check_code(code, language)
     if issues:
         return {"status": "blocked", "issues": issues, "stdout": "",
-                "stderr": "", "duration_ms": 0}
+                "stderr": "", "duration_ms": 0, "runner": runner_mode()}
     timeout = max(1, min(int(timeout or RUN_TIMEOUTS.get(language, 3)), 8))
     with tempfile.TemporaryDirectory(prefix="edu-run-") as td:
         try:
@@ -295,4 +460,5 @@ def run_code(code: str, language: str = "Python", timeout: int = None) -> dict:
             status, out, err = "timeout", _as_text(e.stdout), _as_text(e.stderr)
     return {"status": status, "issues": [],
             "stdout": _truncate(out), "stderr": _truncate(err),
-            "duration_ms": int((time.time() - started) * 1000)}
+            "duration_ms": int((time.time() - started) * 1000),
+            "runner": runner_mode()}

@@ -18,3 +18,9 @@ JWT_SECRET = os.getenv("JWT_SECRET", DEFAULT_JWT_SECRET)
 JWT_SECRET_IS_DEFAULT = JWT_SECRET == DEFAULT_JWT_SECRET
 # JWT 有效期（分钟），默认 720 分钟即 12 小时；从环境变量读入后转 int，供 security.create_token 计算过期时间
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "720"))
+# 代码运行隔离模式：subprocess（默认，静态检查+子进程+rlimit，零依赖）或
+# docker（每次运行/每个终端会话一个一次性容器：断网、资源限额、只读根
+# 文件系统）；生产服务器装好 Docker 与沙箱镜像后设 CODE_RUNNER=docker
+CODE_RUNNER = os.getenv("CODE_RUNNER", "subprocess")
+# 沙箱镜像名（backend/sandbox/Dockerfile 构建），docker 模式专用
+SANDBOX_IMAGE = os.getenv("SANDBOX_IMAGE", "edu-sandbox:latest")
