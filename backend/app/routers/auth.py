@@ -4,7 +4,8 @@
 修改个人资料与已登录状态下修改密码。公开注册固定为 student 角色，
 teacher/admin 账号只能由管理员在后台（/api/admin）创建或调整。
 包含接口：POST /register、POST /login、GET /me、
-PUT /profile、PUT /password、POST /teacher-application（教师身份申请）。
+PUT /profile、PUT /password、POST /teacher-application（教师身份申请）、
+POST /password-reset/request 与 POST /password-reset/confirm（邮件找回密码）。
 """
 from datetime import datetime
 
@@ -12,11 +13,12 @@ import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from .. import login_guard
+from .. import login_guard, mailer, password_reset
 from ..config import JWT_SECRET
 from ..database import get_db
 from ..models import User
-from ..schemas import (LoginIn, PasswordIn, ProfileIn, RegisterIn,
+from ..schemas import (LoginIn, PasswordIn, PasswordResetConfirmIn,
+                       PasswordResetRequestIn, ProfileIn, RegisterIn,
                        TeacherApplyIn, UserOut)
 from ..security import (_token_version_ok, create_token, get_current_user,
                         hash_password, oauth2_scheme, verify_password)
@@ -80,6 +82,61 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     login_guard.record_success(body.username, ip)
     return {"access_token": create_token(user), "token_type": "bearer",
             "user": UserOut.model_validate(user)}
+
+
+# 接口：POST /api/auth/password-reset/request —— 公开接口，申请邮件找回验证码
+@router.post("/password-reset/request")
+def password_reset_request(body: PasswordResetRequestIn,
+                           db: Session = Depends(get_db)):
+    """邮件找回密码第一步：校验用户名+注册邮箱后把 6 位验证码发到邮箱。
+
+    权限：公开（无需登录）。
+    防账号枚举：邮件功能已开通时，无论账号不存在、邮箱对不上还是正处于
+    发送冷却/上限，都返回同一句 {"message": "如账号与邮箱匹配，验证码已
+    发送，请查收"}；只有用户存在、邮箱大小写不敏感匹配、且未触发
+    password_reset 的冷却与上限时才真正签发并发送（app/password_reset.py）。
+    发信失败则把刚签发的码作废，不留半成品。
+    邮件功能未开通（未配置 SMTP 账号/授权码）返回 503，提示联系管理员重置。
+    """
+    if not mailer.mail_enabled():
+        raise HTTPException(status_code=503,
+                            detail="邮件找回暂未开通，请联系管理员重置")
+    user = db.query(User).filter(User.username == body.username).first()
+    if (user and user.email
+            and user.email.strip().lower() == body.email.strip().lower()
+            and password_reset.can_send(body.username)):
+        code = password_reset.issue(body.username)
+        if not mailer.send_reset_code(user.email, code):
+            password_reset.invalidate(body.username)
+    return {"message": "如账号与邮箱匹配，验证码已发送，请查收"}
+
+
+# 接口：POST /api/auth/password-reset/confirm —— 公开接口，凭验证码重置密码
+@router.post("/password-reset/confirm")
+def password_reset_confirm(body: PasswordResetConfirmIn, request: Request,
+                           db: Session = Depends(get_db)):
+    """邮件找回密码第二步：凭验证码设置新密码。
+
+    权限：公开（无需登录）。
+    校验：邮箱须与账号注册邮箱大小写不敏感匹配，且验证码通过
+    password_reset.verify（哈希匹配、15 分钟内、失败未超 5 次）；任一
+    不满足统一返回 400「验证码错误或已过期」，不区分是哪一步错。
+    成功：更新密码哈希、令牌版本 +1（重置前签发的旧令牌立即失效，与
+    已登录改密同口径，审计#1）、验证码已被 verify 消费不可复用，并清掉
+    该用户在当前来源 IP 上的登录失败计数，免得刚重置完又被旧锁定挡住。
+    """
+    user = db.query(User).filter(User.username == body.username).first()
+    email_ok = bool(user and user.email
+                    and user.email.strip().lower()
+                    == body.email.strip().lower())
+    if not email_ok or not password_reset.verify(body.username, body.code):
+        raise HTTPException(status_code=400, detail="验证码错误或已过期")
+    user.password_hash = hash_password(body.new_password)
+    user.token_version = (user.token_version or 0) + 1
+    db.commit()
+    ip = request.client.host if request.client else "unknown"
+    login_guard.record_success(body.username, ip)
+    return {"message": "密码已重置，请用新密码登录"}
 
 
 # 续期宽限：令牌过期后 7 天内仍可凭旧令牌换新（滑动续期，审计#2）；
@@ -172,8 +229,8 @@ def update_profile(body: ProfileIn, user: User = Depends(get_current_user),
 @router.put("/password")
 def change_password(body: PasswordIn, user: User = Depends(get_current_user),
                     db: Session = Depends(get_db)):
-    """密码重置（已登录改密）。管理员重置见 /api/admin/users/{id}/reset-password。
-    TODO: 邮件找回（未登录）需接入邮件服务后实现：发送重置链接/验证码 -> 校验 -> 改密。
+    """密码重置（已登录改密）。管理员重置见 /api/admin/users/{id}/reset-password；
+    未登录的邮件找回见 /password-reset/request 与 /password-reset/confirm。
 
     权限：需登录；参数 body 为 PasswordIn（原密码、新密码）。
     必须先校验原密码正确才允许改，防止令牌被盗后直接改密锁死账号；

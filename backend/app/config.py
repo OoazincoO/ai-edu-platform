@@ -29,3 +29,12 @@ SANDBOX_IMAGE = os.getenv("SANDBOX_IMAGE", "edu-sandbox:latest")
 LOGIN_MAX_FAILURES = int(os.getenv("LOGIN_MAX_FAILURES", "5"))
 LOGIN_WINDOW_SECONDS = int(os.getenv("LOGIN_WINDOW_SECONDS", "600"))
 LOGIN_LOCK_SECONDS = int(os.getenv("LOGIN_LOCK_SECONDS", "600"))
+# 邮件找回密码（mailer 使用）：SMTP 发信配置，全部走环境变量，代码里不落
+# 任何真实凭据。默认网易 163 邮箱（smtp.163.com:465，SSL）；SMTP_PASS 填
+# 163 在邮箱设置里生成的「客户端授权密码」（不是邮箱登录密码）；SMTP_USER
+# 或 SMTP_PASS 任一未配置即视为功能未开通，找回接口返回 503 提示联系管理员
+SMTP_HOST = os.getenv("SMTP_HOST", "smtp.163.com")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "465"))
+SMTP_USER = os.getenv("SMTP_USER", "")
+SMTP_PASS = os.getenv("SMTP_PASS", "")
+SMTP_FROM = os.getenv("SMTP_FROM", "")  # 发件人地址，留空时默认同 SMTP_USER

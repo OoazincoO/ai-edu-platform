@@ -15,6 +15,7 @@
               <el-input v-model="loginForm.password" type="password" placeholder="密码" :prefix-icon="Lock" size="large" show-password @keyup.enter="doLogin" />
             </el-form-item>
             <el-button type="primary" size="large" class="full" :loading="loading" @click="doLogin">登录</el-button>
+            <p class="forgot-row"><a @click="router.push('/reset-password')">忘记密码？</a></p>
           </el-form>
         </el-tab-pane>
         <el-tab-pane label="注册" name="register">
@@ -98,6 +99,9 @@ async function doRegister() {
 .title { text-align: center; margin: 6px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -0.015em; color: #1d1d1f; }
 .sub { text-align: center; color: #86868b; font-size: 13px; margin: 0 0 10px; }
 .full { width: 100%; }
+.forgot-row { text-align: right; margin: 10px 0 0; }
+.forgot-row a { color: #0066cc; font-size: 13.5px; cursor: pointer; }
+.forgot-row a:hover { text-decoration: underline; }
 .tip { margin-top: 14px; }
 .official-link { text-align: center; margin-top: 16px; }
 .official-link a { color: #0066cc; font-size: 14px; cursor: pointer; }

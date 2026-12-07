@@ -51,6 +51,24 @@ class PasswordIn(BaseModel):
     new_password: str = Field(min_length=6, max_length=128)
 
 
+class PasswordResetRequestIn(BaseModel):
+    """邮件找回密码·申请验证码请求：用户名 + 注册邮箱，两者都对上账号才真正发码。
+
+    接口层防账号枚举：无论匹配与否都回同一句通用话术（见 auth 路由），
+    本模型只负责格式边界——用户名长度对齐注册口径，邮箱必须合格式。
+    """
+    username: str = Field(min_length=2, max_length=50)
+    email: str = Field(pattern=EMAIL_PATTERN)
+
+
+class PasswordResetConfirmIn(BaseModel):
+    """邮件找回密码·确认重置请求：6 位数字验证码 + 新密码（规则与注册一致，至少 6 位）。"""
+    username: str = Field(min_length=2, max_length=50)
+    email: str = Field(pattern=EMAIL_PATTERN)
+    code: str = Field(min_length=6, max_length=6)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
 class ProfileIn(BaseModel):
     """修改个人资料请求：全部选填，只更新前端实际传入的字段。"""
     nickname: Optional[str] = None

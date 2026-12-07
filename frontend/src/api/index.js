@@ -9,7 +9,9 @@ export const authApi = {
   me: () => http.get('/auth/me'),
   updateProfile: (data) => http.put('/auth/profile', data),
   changePassword: (data) => http.put('/auth/password', data),
-  applyTeacher: (reason) => http.post('/auth/teacher-application', { reason })
+  applyTeacher: (reason) => http.post('/auth/teacher-application', { reason }),
+  requestPasswordReset: (data) => http.post('/auth/password-reset/request', data),
+  confirmPasswordReset: (data) => http.post('/auth/password-reset/confirm', data)
 }
 
 // 课程接口：课程列表与筛选、详情、增删改、收藏、开始学习、订单支付、进度、评论及我的课程数据

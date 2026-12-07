@@ -5,6 +5,7 @@ import { useAuthStore } from '../store/auth'
 // 路由表：登录页独立展示，其余页面嵌套在主布局下；meta.public 表示免登录可访问，meta.manageOnly 表示仅管理员/教师可访问
 const routes = [
   { path: '/login', name: 'login', component: () => import('../views/Login.vue'), meta: { public: true, title: '登录/注册' } },
+  { path: '/reset-password', name: 'reset-password', component: () => import('../views/ResetPassword.vue'), meta: { public: true, title: '找回密码' } },
   { path: '/official', name: 'official', component: () => import('../views/Official.vue'), meta: { public: true, title: '智课方舟官网' } },
   {
     path: '/',
