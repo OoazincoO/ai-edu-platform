@@ -1,6 +1,7 @@
 <!-- 页面用途：邮件找回密码页，两步：先填用户名+注册邮箱申请验证码，再填验证码与新密码完成重置，成功后回登录页 -->
 <template>
   <div class="login-wrap">
+    <div class="corner-toggle"><ThemeToggle /></div>
     <el-card class="login-card">
       <div class="logo-badge"><el-icon :size="26"><Reading /></el-icon></div>
       <h2 class="title">找回密码</h2>
@@ -44,6 +45,7 @@
 </template>
 
 <script setup>
+import ThemeToggle from '../components/ThemeToggle.vue'
 import { onBeforeUnmount, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -107,22 +109,23 @@ async function doReset() {
 <style scoped>
 .login-wrap {
   min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px;
-  background: #f5f5f7;
+  background: var(--app-bg);
 }
-.login-card { width: 100%; max-width: 420px; border-radius: 20px; border: 1px solid #e3e3e6; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.08); }
+.login-card { width: 100%; max-width: 420px; border-radius: 20px; border: 1px solid var(--app-border-light); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.08); }
 .logo-badge {
   width: 54px; height: 54px; margin: 4px auto 10px; border-radius: 15px;
   display: flex; align-items: center; justify-content: center; color: #fff;
   background: #0071e3;
   box-shadow: none;
 }
-.title { text-align: center; margin: 6px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -0.015em; color: #1d1d1f; }
-.sub { text-align: center; color: #86868b; font-size: 13px; margin: 0 0 18px; }
+.title { text-align: center; margin: 6px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -0.015em; color: var(--app-text); }
+.sub { text-align: center; color: var(--app-text-faint); font-size: 13px; margin: 0 0 18px; }
 .full { width: 100%; }
 .code-row { display: flex; gap: 10px; width: 100%; }
 .code-row .el-input { flex: 1; }
 .tip { margin-top: 14px; }
 .back-row { text-align: center; margin: 16px 0 0; }
-.back-row a { color: #0066cc; font-size: 14px; cursor: pointer; }
+.back-row a { color: var(--app-link); font-size: 14px; cursor: pointer; }
 .back-row a:hover { text-decoration: underline; }
+.corner-toggle { position: fixed; top: 14px; right: 16px; z-index: 50; }
 </style>

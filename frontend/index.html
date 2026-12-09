@@ -4,6 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>智课方舟 · AI 学习助手</title>
+    <!-- 主题预初始化（防 FOUC）：渲染前依据 localStorage / 系统偏好定好深浅色，
+         与 src/utils/theme.js 的取值逻辑保持一致 -->
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('zk-theme')
+          if (t !== 'dark' && t !== 'light') {
+            t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+          }
+          if (t === 'dark') document.documentElement.classList.add('dark')
+          document.documentElement.style.colorScheme = t
+        } catch (e) { /* localStorage 不可用时按浅色渲染 */ }
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>

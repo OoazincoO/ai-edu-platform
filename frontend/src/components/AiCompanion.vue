@@ -164,7 +164,7 @@ onUnmounted(() => { offAsk() })
 .fab:hover { filter: brightness(1.08); }
 .fab-avatar { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; border: 2px solid rgba(255, 255, 255, .85); background: #fff; flex: none; }
 .fab-label { font-weight: 600; letter-spacing: 1px; }
-.panel { width: 356px; max-width: calc(100vw - 32px); height: 500px; max-height: calc(100vh - 110px); background: #fff; border-radius: 16px; box-shadow: 0 14px 44px rgba(15, 23, 42, .28); display: flex; flex-direction: column; overflow: hidden; }
+.panel { width: 356px; max-width: calc(100vw - 32px); height: 500px; max-height: calc(100vh - 110px); background: var(--app-card); border: 1px solid var(--app-border-light); border-radius: 16px; box-shadow: var(--app-shadow-pop); display: flex; flex-direction: column; overflow: hidden; }
 .panel-head { background: #0071e3; color: #fff; padding: 12px 16px; display: flex; align-items: flex-start; justify-content: space-between; }
 .panel-head-left { display: flex; gap: 10px; align-items: center; min-width: 0; }
 .panel-avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; border: 2px solid rgba(255, 255, 255, .8); flex: none; }
@@ -172,24 +172,24 @@ onUnmounted(() => { offAsk() })
 .panel-title { font-weight: 700; font-size: 15px; }
 .panel-sub { font-size: 12px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .panel-close { background: transparent; border: none; color: #fff; font-size: 20px; cursor: pointer; line-height: 1; padding: 0 2px; }
-.panel-body { flex: 1; overflow-y: auto; padding: 14px; background: #f5f5f7; display: flex; flex-direction: column; gap: 10px; }
+.panel-body { flex: 1; overflow-y: auto; padding: 14px; background: var(--app-bg); display: flex; flex-direction: column; gap: 10px; }
 .msg { display: flex; max-width: 92%; }
 .msg.me { flex-direction: column; align-self: flex-end; align-items: flex-end; }
 .msg.ai { flex-direction: row; align-self: flex-start; gap: 8px; }
 .msg-main { display: flex; flex-direction: column; min-width: 0; }
 .msg.me .msg-main { align-items: flex-end; }
-.msg-avatar { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; flex: none; border: 1px solid #e5e7eb; background: #fff; }
+.msg-avatar { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; flex: none; border: 1px solid var(--app-border-light); background: var(--app-card); }
 .bubble { padding: 9px 12px; border-radius: 12px; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
 .msg.me .bubble { background: #0071e3; color: #fff; border-bottom-right-radius: 4px; }
-.msg.ai .bubble { background: #fff; color: #1f2937; border: 1px solid #e5e7eb; border-bottom-left-radius: 4px; }
-.src { font-size: 11px; color: #9ca3af; margin-top: 3px; }
+.msg.ai .bubble { background: var(--app-card); color: var(--app-text); border: 1px solid var(--app-border-light); border-bottom-left-radius: 4px; }
+.src { font-size: 11px; color: var(--app-text-faint); margin-top: 3px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 12px 0; }
-.chip { border: 1px solid #d2d2d7; background: #f5f5f7; color: #0071e3; border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.chip { border: 1px solid var(--app-border); background: var(--app-subtle-bg); color: var(--app-primary-text); border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
 .chip:hover { background: rgba(0, 113, 227, 0.1); }
 .panel-input { display: flex; gap: 8px; padding: 12px; }
-.panel-input input { flex: 1; border: 1px solid #d1d5db; border-radius: 10px; padding: 9px 12px; font-size: 13.5px; outline: none; min-width: 0; }
+.panel-input input { flex: 1; border: 1px solid var(--app-border); border-radius: 10px; padding: 9px 12px; font-size: 13.5px; outline: none; min-width: 0; background: var(--app-card); color: var(--app-text); }
 .panel-input input:focus { border-color: #0071e3; }
 .panel-input button { border: none; background: #0071e3; color: #fff; border-radius: 999px; padding: 0 16px; cursor: pointer; font-size: 13.5px; }
 .panel-input button:disabled { opacity: .55; cursor: default; }
-.login-hint { padding: 0 14px 14px; font-size: 13px; color: #6b7280; margin: 0; }
+.login-hint { padding: 0 14px 14px; font-size: 13px; color: var(--app-text-muted); margin: 0; }
 </style>

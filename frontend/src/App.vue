@@ -30,19 +30,20 @@
 html, body { margin: 0; padding: 0; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif;
-  color: #1d1d1f;
-  background: #f5f5f7;
+  color: var(--app-text);
+  background: var(--app-bg);
   -webkit-font-smoothing: antialiased;
 }
 ::selection { background: rgba(0, 113, 227, 0.16); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #c1c1c6; border-radius: 8px; border: 2px solid #f5f5f7; }
+::-webkit-scrollbar-thumb { background: #c1c1c6; border-radius: 8px; border: 2px solid var(--app-bg); }
+html.dark ::-webkit-scrollbar-thumb { background: #484a54; }
 ::-webkit-scrollbar-track { background: transparent; }
 .page { padding: 30px 20px 60px; max-width: 1200px; margin: 0 auto; width: 100%; }
 .page h1, .page h2 { letter-spacing: -0.02em; }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 /* 卡片：白底、发丝线边框、无阴影、18px 圆角 */
-.el-card { border-radius: 18px; border: 1px solid #e3e3e6; box-shadow: none; }
+.el-card { border-radius: 18px; border: 1px solid var(--app-border-light); box-shadow: none; }
 .el-card.is-hover-shadow:hover { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.07); }
 /* 按钮一律胶囊形，主按钮纯 Apple 蓝无阴影 */
 .el-button { font-weight: 500; border-radius: 999px; }

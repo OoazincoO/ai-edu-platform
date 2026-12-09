@@ -1,6 +1,7 @@
 <!-- 页面用途：登录/注册页，登录成功后按 redirect 参数或默认跳回课程广场，注册成功后切回登录页签 -->
 <template>
   <div class="login-wrap">
+    <div class="corner-toggle"><ThemeToggle /></div>
     <el-card class="login-card">
       <div class="logo-badge"><el-icon :size="26"><Reading /></el-icon></div>
       <h2 class="title">智课方舟</h2>
@@ -37,6 +38,7 @@
 </template>
 
 <script setup>
+import ThemeToggle from '../components/ThemeToggle.vue'
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -87,23 +89,24 @@ async function doRegister() {
 <style scoped>
 .login-wrap {
   min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px;
-  background: #f5f5f7;
+  background: var(--app-bg);
 }
-.login-card { width: 100%; max-width: 420px; border-radius: 20px; border: 1px solid #e3e3e6; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.08); }
+.login-card { width: 100%; max-width: 420px; border-radius: 20px; border: 1px solid var(--app-border-light); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.08); }
 .logo-badge {
   width: 54px; height: 54px; margin: 4px auto 10px; border-radius: 15px;
   display: flex; align-items: center; justify-content: center; color: #fff;
   background: #0071e3;
   box-shadow: none;
 }
-.title { text-align: center; margin: 6px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -0.015em; color: #1d1d1f; }
-.sub { text-align: center; color: #86868b; font-size: 13px; margin: 0 0 10px; }
+.title { text-align: center; margin: 6px 0 4px; font-size: 24px; font-weight: 700; letter-spacing: -0.015em; color: var(--app-text); }
+.sub { text-align: center; color: var(--app-text-faint); font-size: 13px; margin: 0 0 10px; }
 .full { width: 100%; }
 .forgot-row { text-align: right; margin: 10px 0 0; }
-.forgot-row a { color: #0066cc; font-size: 13.5px; cursor: pointer; }
+.forgot-row a { color: var(--app-link); font-size: 13.5px; cursor: pointer; }
 .forgot-row a:hover { text-decoration: underline; }
 .tip { margin-top: 14px; }
 .official-link { text-align: center; margin-top: 16px; }
-.official-link a { color: #0066cc; font-size: 14px; cursor: pointer; }
+.official-link a { color: var(--app-link); font-size: 14px; cursor: pointer; }
 .official-link a:hover { text-decoration: underline; }
+.corner-toggle { position: fixed; top: 14px; right: 16px; z-index: 50; }
 </style>

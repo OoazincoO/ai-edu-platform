@@ -28,6 +28,7 @@
           <el-menu-item v-if="auth.isAdmin" index="/admin/teacher-applications"><span>教师申请</span></el-menu-item>
         </el-menu>
         <div class="bar-actions">
+          <ThemeToggle />
           <el-dropdown v-if="auth.isLoggedIn" trigger="click" @command="onNotifCommand" class="bell-box">
             <el-badge :value="unread" :hidden="unread === 0" type="danger" class="bell-badge">
               <span class="icon-btn"><el-icon :size="19"><Bell /></el-icon></span>
@@ -75,6 +76,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../store/auth'
 import { notificationApi } from '../api'
 import AiCompanion from '../components/AiCompanion.vue'
+import ThemeToggle from '../components/ThemeToggle.vue'
 
 // 当前路由、路由跳转对象与登录状态仓库
 const route = useRoute()
@@ -144,10 +146,10 @@ function onCommand(cmd) {
   position: sticky;
   top: 0;
   z-index: 200;
-  background: rgba(251, 251, 253, 0.8);
+  background: var(--app-topbar);
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
-  border-bottom: 1px solid #d2d2d7;
+  border-bottom: 1px solid var(--app-border);
 }
 .bar-in {
   max-width: 1240px;
@@ -167,7 +169,7 @@ function onCommand(cmd) {
   display: flex; align-items: center; justify-content: center;
   color: #fff; background: #0071e3;
 }
-.brand-text { font-size: 17px; font-weight: 700; color: #1d1d1f; letter-spacing: -0.01em; white-space: nowrap; }
+.brand-text { font-size: 17px; font-weight: 700; color: var(--app-text); letter-spacing: -0.01em; white-space: nowrap; }
 
 /* 横向导航：纯文字、无边框，当前项蓝字加粗 */
 .top-nav {
@@ -183,7 +185,7 @@ function onCommand(cmd) {
   line-height: 52px;
   padding: 0 11px;
   font-size: 14px;
-  color: #333336;
+  color: var(--app-text-2);
   border-bottom: none;
 }
 .top-nav .el-menu-item:hover,
@@ -200,20 +202,20 @@ function onCommand(cmd) {
 .icon-btn {
   display: inline-flex; align-items: center; justify-content: center;
   width: 34px; height: 34px; border-radius: 999px;
-  color: #333336; cursor: pointer;
+  color: var(--app-text-2); cursor: pointer;
   transition: background 0.2s;
 }
-.icon-btn:hover { background: rgba(0, 0, 0, 0.05); color: #0071e3; }
+.icon-btn:hover { background: var(--app-hover); color: #0071e3; }
 .bell-badge { cursor: pointer; }
 .user-info {
   display: flex; align-items: center; gap: 8px; cursor: pointer;
   padding: 4px 6px; border-radius: 999px;
   transition: background 0.2s;
 }
-.user-info:hover { background: rgba(0, 0, 0, 0.05); }
-.nickname { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 14px; color: #1d1d1f; }
+.user-info:hover { background: var(--app-hover); }
+.nickname { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 14px; color: var(--app-text); }
 .login-btn { flex: none; }
-.n-unread { font-weight: 700; color: #1d1d1f; }
+.n-unread { font-weight: 700; color: var(--app-text); }
 .notif-all { text-align: center; color: #0071e3; }
 .main { padding: 0; min-width: 0; }
 

@@ -1,0 +1,162 @@
+/* 文件用途：全站主题变量与深/浅色切换动效样式（Brilliant 式）
+   - :root 为浅色（变量值 = 改版前现状，浅色外观保持不变）
+   - html.dark 为深色：向 Brilliant 看齐的近黑底 + 本站品牌蓝 #0071e3
+   - Element Plus 深色变量由官方 dark/css-vars.css 打底，本文件在其后覆盖本站定制项
+   - View Transitions：关闭默认交叉淡入，改由 theme.js 驱动 circle() 扩散 */
+
+/* ============ 浅色（默认，与现状一致） ============ */
+:root {
+  color-scheme: light;
+  --app-bg: #f5f5f7;
+  --app-card: #ffffff;
+  --app-elevated: #ffffff;
+  --app-subtle-bg: #fbfbfd;
+  --app-hover: rgba(0, 0, 0, 0.05);
+  --app-hover-solid: #f5f5f7;
+  --app-text: #1d1d1f;
+  --app-text-2: #333336;
+  --app-text-muted: #6e6e73;
+  --app-text-faint: #86868b;
+  --app-border: #d2d2d7;
+  --app-border-light: #e3e3e6;
+  --app-border-lighter: #ececf0;
+  --app-topbar: rgba(251, 251, 253, 0.8);
+  --app-primary: #0071e3;
+  --app-primary-text: #0071e3;
+  --app-link: #0066cc;
+  --app-danger: #f56c6c;
+  --app-danger-bg: #fff5f5;
+  --app-shadow-pop: 0 14px 44px rgba(15, 23, 42, 0.28);
+}
+
+/* ============ 深色（Brilliant 式近黑） ============ */
+html.dark {
+  color-scheme: dark;
+  --app-bg: #131417;
+  --app-card: #1d1f24;
+  --app-elevated: #24262d;
+  --app-subtle-bg: #191b1f;
+  --app-hover: rgba(255, 255, 255, 0.07);
+  --app-hover-solid: #24262d;
+  --app-text: #f4f4f5;
+  --app-text-2: #d4d4d8;
+  --app-text-muted: #a1a1aa;
+  --app-text-faint: #9c9ca3;
+  --app-border: #2e3038;
+  --app-border-light: #2e3038;
+  --app-border-lighter: #26282f;
+  --app-topbar: rgba(19, 20, 23, 0.78);
+  --app-primary: #0071e3;
+  --app-primary-text: #66afff;
+  --app-link: #66afff;
+  --app-danger: #ff7a72;
+  --app-danger-bg: rgba(255, 122, 114, 0.12);
+  --app-shadow-pop: 0 14px 44px rgba(0, 0, 0, 0.55);
+
+  /* Element Plus 深色定制（覆盖 App.vue :root 的浅色定制与官方深色默认值，
+     使文字/边框/填充与本站深色板对齐；主色仍为品牌蓝 #0071e3，
+     其 light 色阶在深色下改为向黑混合的深蓝阶，避免出现浅色块） */
+  --el-color-primary: #0071e3;
+  --el-color-primary-light-3: #3e7cb8;
+  --el-color-primary-light-5: #2b5a8c;
+  --el-color-primary-light-7: #1b4066;
+  --el-color-primary-light-8: #16324f;
+  --el-color-primary-light-9: #12283f;
+  --el-color-primary-dark-2: #4d9fff;
+  --el-text-color-primary: #f4f4f5;
+  --el-text-color-regular: #d4d4d8;
+  --el-text-color-secondary: #a1a1aa;
+  --el-text-color-placeholder: #8e8e96;
+  --el-text-color-disabled: #5c5e66;
+  --el-border-color: #34363e;
+  --el-border-color-light: #2e3038;
+  --el-border-color-lighter: #282a31;
+  --el-border-color-extra-light: #232529;
+  --el-border-color-dark: #3d3f47;
+  --el-border-color-darker: #484a54;
+  --el-bg-color: #1d1f24;
+  --el-bg-color-page: #131417;
+  --el-bg-color-overlay: #24262d;
+  --el-fill-color: #2a2c33;
+  --el-fill-color-light: #24262d;
+  --el-fill-color-lighter: #202228;
+  --el-fill-color-extra-light: #1e2025;
+  --el-fill-color-dark: #30323a;
+  --el-fill-color-darker: #383a43;
+  --el-fill-color-blank: #1d1f24;
+  --el-table-header-bg-color: #24262d;
+  --el-mask-color: rgba(0, 0, 0, 0.6);
+  --el-mask-color-extra-light: rgba(0, 0, 0, 0.3);
+  --el-box-shadow: 0px 12px 32px 4px rgba(0, 0, 0, 0.45), 0px 8px 20px rgba(0, 0, 0, 0.35);
+  --el-box-shadow-light: 0px 0px 12px rgba(0, 0, 0, 0.45);
+  --el-box-shadow-lighter: 0px 0px 6px rgba(0, 0, 0, 0.45);
+  --el-box-shadow-dark: 0px 16px 48px 16px rgba(0, 0, 0, 0.5), 0px 12px 32px rgba(0, 0, 0, 0.4), 0px 8px 16px -8px rgba(0, 0, 0, 0.4);
+}
+
+/* ============ View Transitions（圆形扩散） ============ */
+/* 关闭默认动画与混合模式：旧快照静止垫底，新快照在上由 JS 驱动 clip-path 扩散 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 2147483646; }
+
+/* 降级路径（无 View Transitions / reduced-motion）：切换瞬间全站颜色柔和过渡 */
+html.theme-fade,
+html.theme-fade *,
+html.theme-fade *::before,
+html.theme-fade *::after {
+  transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease,
+    fill 0.3s ease, stroke 0.3s ease !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) { animation: none !important; }
+}
+
+/* ============ 深色下存量页面的残留块兜底覆盖 ============
+   布局层、首页、登录与小艾已改用 CSS 变量；以下为其余页面中
+   自定义类名的硬编码浅底/深字，在深色下统一映射到深色板，
+   保证不出现白底黑字残留块（Element Plus 组件由官方深色变量覆盖） */
+
+/* 实习就业：职位卡 */
+html.dark .job-card { background: var(--app-card); border-color: var(--app-border-light); }
+html.dark .jobs-title, html.dark .jc-title, html.dark .jc-salary { color: var(--app-text); }
+html.dark .jc-badge, html.dark .jc-tag { background: var(--app-elevated); color: var(--app-text-muted); }
+html.dark .jc-badge.remote { background: rgba(0, 113, 227, 0.18); color: var(--app-primary-text); }
+
+/* 错题本 */
+html.dark .wb-title, html.dark .group-name, html.dark .q-content-full { color: var(--app-text); }
+html.dark .q-option { background: var(--app-card); border-color: var(--app-border); }
+html.dark .q-option.correct { background: rgba(74, 222, 128, 0.12); border-color: rgba(74, 222, 128, 0.45); }
+html.dark .q-option.mine { background: rgba(255, 122, 114, 0.12); border-color: rgba(255, 122, 114, 0.45); }
+html.dark .q-exp { background: var(--app-elevated); color: var(--app-text-muted); }
+
+/* 作业及考试 */
+html.dark .teach-title { color: var(--app-text); }
+html.dark .seg-tabs .el-tabs__item.is-active { background: var(--app-elevated); color: var(--app-text); }
+html.dark .sub-content, html.dark .practice-box { background: var(--app-elevated); }
+
+/* 智能答疑 */
+html.dark .bubble { background: var(--app-elevated); color: var(--app-text); }
+html.dark .msg-row.user .bubble { background: #409eff; color: #fff; }
+html.dark .session-item:hover, html.dark .session-item.active { background: rgba(0, 113, 227, 0.16); }
+html.dark .head-avatar, html.dark .msg-avatar, html.dark .empty-avatar { background: var(--app-elevated); }
+html.dark .empty-hi { color: var(--app-text); }
+
+/* 课程详情 */
+html.dark .ch-doc-frame { background: var(--app-card); border-color: var(--app-border); }
+html.dark .ch-video-empty { background: var(--app-elevated); color: var(--app-text-muted); border-color: var(--app-border); }
+html.dark .ch-locked { background: rgba(245, 158, 11, 0.12); color: #fbbf24; border-color: rgba(245, 158, 11, 0.5); }
+html.dark .status-pill.lock { background: var(--app-elevated); color: var(--app-text-muted); }
+html.dark .status-pill.ok { background: rgba(74, 222, 128, 0.14); color: #4ade80; }
+html.dark .reco h4 { color: #93c5fd; }
+html.dark .reco li { color: var(--app-text-2); }
+html.dark .el-table .last-chapter-row > td.el-table__cell { background: rgba(245, 158, 11, 0.1); }
+
+/* 课程广场 / 面试 / 其他零星 */
+html.dark .c-title { color: var(--app-text); }
+html.dark .hist-item:hover { background: var(--app-elevated); }
+html.dark .wave span { background: #5c5e66; }
