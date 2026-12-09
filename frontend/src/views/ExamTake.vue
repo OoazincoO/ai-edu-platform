@@ -2,11 +2,14 @@
 <template>
   <div class="page" v-loading="loading">
     <el-button link :icon="ArrowLeft" @click="router.push('/teaching')">返回作业及考试</el-button>
+    <el-alert v-if="loadError" type="error" :closable="false" class="load-error"
+      :title="loadError" show-icon />
     <template v-if="exam">
       <el-card class="head">
         <h2>{{ exam.title }}</h2>
         <p class="meta">{{ exam.course_title }} · 共 {{ exam.question_count }} 题 · 总分 {{ exam.total_score }} 分
-          <span v-if="exam.duration_minutes"> · 建议时长 {{ exam.duration_minutes }} 分钟</span></p>
+          <span v-if="exam.duration_minutes"> · 建议时长 {{ exam.duration_minutes }} 分钟</span>
+          <span v-if="exam.deadline"> · 截止 {{ String(exam.deadline).replace('T', ' ').slice(0, 16) }}</span></p>
         <p v-if="exam.description" class="meta">{{ exam.description }}</p>
       </el-card>
 
@@ -60,6 +63,7 @@ const loading = ref(false)
 const submitting = ref(false)
 const exam = ref(null)
 const result = ref(null)
+const loadError = ref('')
 const singleAnswers = reactive({})
 const multiAnswers = reactive({})
 
@@ -72,7 +76,7 @@ async function load() {
     if (exam.value.attempted) {
       result.value = await teachingApi.myResult(id)
     }
-  } catch (e) { ElMessage.error(errMsg(e)) } finally { loading.value = false }
+  } catch (e) { loadError.value = errMsg(e); ElMessage.error(loadError.value) } finally { loading.value = false }
 }
 
 async function submit() {
@@ -96,6 +100,7 @@ onMounted(load)
 
 <style scoped>
 .head { margin: 10px 0 14px; }
+.load-error { margin: 12px 0; }
 .meta { color: #909399; font-size: 13px; }
 .q-card { margin-bottom: 12px; }
 .q-title { font-weight: 600; margin: 0 0 10px; }

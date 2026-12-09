@@ -39,6 +39,7 @@
           <el-table-column prop="title" label="考试" min-width="160" />
           <el-table-column prop="course_title" label="课程" min-width="130" />
           <el-table-column label="题量/总分" width="110"><template #default="{ row }">{{ row.question_count }} 题 / {{ row.total_score }} 分</template></el-table-column>
+          <el-table-column label="截止" width="170"><template #default="{ row }">{{ fmtTime(row.deadline) || '不限期' }}</template></el-table-column>
           <el-table-column label="已考" width="70"><template #default="{ row }">{{ row.attempt_count || 0 }}</template></el-table-column>
           <el-table-column label="状态" width="80"><template #default="{ row }">{{ row.status === 1 ? '已发布' : '草稿' }}</template></el-table-column>
           <el-table-column label="操作" width="220">
@@ -80,6 +81,7 @@
           <el-table-column prop="title" label="考试" min-width="160" />
           <el-table-column prop="course_title" label="课程" min-width="130" />
           <el-table-column label="题量/总分" width="110"><template #default="{ row }">{{ row.question_count }} 题 / {{ row.total_score }} 分</template></el-table-column>
+          <el-table-column label="截止" width="170"><template #default="{ row }">{{ fmtTime(row.deadline) || '不限期' }}</template></el-table-column>
           <el-table-column label="我的成绩" width="110"><template #default="{ row }">{{ row.attempted ? row.my_score + ' 分' : '未参加' }}</template></el-table-column>
           <el-table-column label="操作" width="120">
             <template #default="{ row }">
@@ -184,6 +186,7 @@
         <el-form-item label="标题"><el-input v-model="examEditor.form.title" /></el-form-item>
         <el-form-item label="说明"><el-input v-model="examEditor.form.description" type="textarea" :rows="2" /></el-form-item>
         <el-form-item label="时长(分)"><el-input-number v-model="examEditor.form.duration_minutes" :min="0" :max="600" /><span class="hint"> 0 表示不限时</span></el-form-item>
+        <el-form-item label="截止"><el-date-picker v-model="examEditor.form.deadline" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" placeholder="不选表示不限期" style="width:100%" /></el-form-item>
         <el-form-item label="状态"><el-radio-group v-model="examEditor.form.status"><el-radio :value="1">发布</el-radio><el-radio :value="0">草稿</el-radio></el-radio-group></el-form-item>
       </el-form>
       <div v-for="(q, qi) in examEditor.form.questions" :key="qi" class="q-box">
@@ -363,12 +366,12 @@ function toggleAnswer(q, oi, v) {
 }
 function openExamEditor(row) {
   if (!row) {
-    examEditor.form = { course_id: courseOptions.value[0]?.id, title: '', description: '', duration_minutes: 0, status: 1, questions: [blankQuestion()] }
+    examEditor.form = { course_id: courseOptions.value[0]?.id, title: '', description: '', duration_minutes: 0, deadline: null, status: 1, questions: [blankQuestion()] }
     examEditor.visible = true
     return
   }
   teachingApi.examDetail(row.id).then((d) => {
-    examEditor.form = { id: d.id, course_id: d.course_id, title: d.title, description: d.description || '', duration_minutes: d.duration_minutes || 0, status: d.status, questions: d.questions.map((q) => ({ qtype: q.qtype, content: q.content, options: [...q.options], answer: [...(q.answer || [])], score: q.score })) }
+    examEditor.form = { id: d.id, course_id: d.course_id, title: d.title, description: d.description || '', duration_minutes: d.duration_minutes || 0, deadline: d.deadline || null, status: d.status, questions: d.questions.map((q) => ({ qtype: q.qtype, content: q.content, options: [...q.options], answer: [...(q.answer || [])], score: q.score })) }
     examEditor.visible = true
   }).catch((e) => ElMessage.error(errMsg(e)))
 }

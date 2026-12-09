@@ -517,6 +517,7 @@ class ExamIn(BaseModel):
     title: str
     description: Optional[str] = None
     duration_minutes: int = 0
+    deadline: Optional[datetime] = None
     status: int = 1
     questions: list[ExamQuestionIn] = []
 

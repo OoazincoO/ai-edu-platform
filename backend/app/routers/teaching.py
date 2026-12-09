@@ -373,7 +373,8 @@ def exam_out(db: Session, e: Exam, user: User, with_answers: bool = False) -> di
         "id": e.id, "course_id": e.course_id,
         "course_title": (db.get(Course, e.course_id).title if db.get(Course, e.course_id) else None),
         "title": e.title, "description": e.description,
-        "duration_minutes": e.duration_minutes, "status": e.status,
+        "duration_minutes": e.duration_minutes, "deadline": e.deadline,
+        "status": e.status,
         "created_by": e.created_by, "created_at": e.created_at,
         "question_count": len(e.questions), "total_score": total,
     }
@@ -449,7 +450,7 @@ def create_exam(body: ExamIn, user: User = Depends(get_current_user),
     qdefs = validate_questions(body.questions)
     e = Exam(course_id=body.course_id, created_by=user.id, title=body.title,
              description=body.description, duration_minutes=body.duration_minutes or 0,
-             status=body.status)
+             deadline=body.deadline, status=body.status)
     db.add(e)
     db.flush()
     for qd in qdefs:
@@ -483,11 +484,21 @@ def list_exams(course_id: Optional[int] = None,
 @router.get("/exams/{eid}", response_model=dict)
 def get_exam(eid: int, user: User = Depends(get_current_user),
              db: Session = Depends(get_db)):
-    """考试详情：学生版不含答案；教师/管理员含答案。"""
+    """考试详情：学生版不含答案；教师/管理员含答案。
+
+    截止 enforcement：已过 deadline 且学生尚未交卷时拒绝进入作答（403
+    「考试已截止」）；已交卷学生的复盘进入不受影响（前端据 attempted 走
+    复盘模式，答案仍不下发、成绩走 my-result）。
+    """
     e = get_exam_or_404(db, eid)
     check_course_visible(db, user, e.course_id)
     if user.role == "student" and e.status != 1:
         raise HTTPException(status_code=404, detail="考试不存在")
+    if (user.role == "student" and e.deadline and e.deadline < datetime.now()
+            and not db.query(ExamAttempt).filter(
+                ExamAttempt.exam_id == e.id,
+                ExamAttempt.user_id == user.id).first()):
+        raise HTTPException(status_code=403, detail="考试已截止")
     return exam_out(db, e, user)
 
 
@@ -504,6 +515,7 @@ def update_exam(eid: int, body: ExamIn, user: User = Depends(get_current_user),
     e.title = body.title
     e.description = body.description
     e.duration_minutes = body.duration_minutes or 0
+    e.deadline = body.deadline
     e.status = body.status
     if was_status != 1 and e.status == 1:
         _notify_course_students(db, course, "exam", e.title)
@@ -540,6 +552,8 @@ def submit_exam(eid: int, body: ExamSubmitIn,
     check_course_visible(db, user, e.course_id)
     if e.status != 1:
         raise HTTPException(status_code=404, detail="考试不存在")
+    if e.deadline and e.deadline < datetime.now():
+        raise HTTPException(status_code=403, detail="考试已截止")
     existing = db.query(ExamAttempt).filter(
         ExamAttempt.exam_id == e.id, ExamAttempt.user_id == user.id).first()
     if existing:
@@ -617,9 +631,9 @@ def my_todos(user: User = Depends(get_current_user),
              db: Session = Depends(get_db)):
     """学生首页「今天的学习」：聚合本人参加课程内未提交的作业与未参加的考试。
 
-    仅学生可用。作业带 deadline；考试表本身没有截止时间字段，deadline 为
-    空、排在有截止时间的待办之后。overdue 按当前时间与作业 deadline 比较
-    得出（考试无 deadline，恒为 False）。
+    仅学生可用。作业与考试都带 deadline（可空）：有截止时间的按时间升序
+    统一排序，无截止时间的排在最后。overdue 按当前时间与 deadline 比较
+    得出（无 deadline 时恒为 False）。
     """
     if user.role != "student":
         raise HTTPException(status_code=403, detail="只有学生有学习待办")
@@ -657,7 +671,8 @@ def my_todos(user: User = Depends(get_current_user),
             "type": "exam", "id": e.id, "title": e.title,
             "course_id": e.course_id,
             "course_title": course.title if course else None,
-            "deadline": None, "overdue": False,
+            "deadline": e.deadline,
+            "overdue": bool(e.deadline and e.deadline < now),
         })
     # 按截止时间升序；无截止时间的排最后，同组保持查询原序
     items.sort(key=lambda x: (x["deadline"] is None, x["deadline"] or datetime.min))
@@ -718,8 +733,8 @@ def _aggregate_teacher_todos(db: Session, user: User) -> list:
     """实时聚合教师五类待办（不落库，状态过滤在调用方按 TeacherTodoState 做）。
 
     数据范围：教师限自己名下课程，admin 不限（visible_course_ids 口径）。
-    考试表没有 deadline 字段，「临近截止」只收作业（与 my-todos 同一事实）。
-    每项带 sort_time 供统一排序，返回前由调用方剔除。
+    「临近截止」收未来 72 小时内到期的已发布作业与考试（两者 deadline
+    口径一致）。每项带 sort_time 供统一排序，返回前由调用方剔除。
     """
     ids = visible_course_ids(db, user)  # None 表示不限（admin）
     now = datetime.now()
@@ -791,7 +806,7 @@ def _aggregate_teacher_todos(db: Session, user: User) -> list:
             "sort_time": r.updated_at or datetime.min,
         })
 
-    # 4. 临近截止（未来 72 小时内到期的已发布作业）
+    # 4. 临近截止（未来 72 小时内到期的已发布作业与考试，同一窗口口径）
     soon = (db.query(Assignment)
             .filter(Assignment.status == 1, Assignment.deadline.isnot(None),
                     Assignment.deadline > now,
@@ -809,6 +824,24 @@ def _aggregate_teacher_todos(db: Session, user: User) -> list:
             "jump": {"path": "/teaching",
                      "query": {"course_id": a.course_id, "tab": "assign"}},
             "sort_time": a.deadline,
+        })
+    soon_exams = (db.query(Exam)
+                  .filter(Exam.status == 1, Exam.deadline.isnot(None),
+                          Exam.deadline > now,
+                          Exam.deadline <= now + timedelta(hours=72))
+                  .order_by(Exam.deadline).all())
+    for e in soon_exams:
+        if not in_scope(e.course_id):
+            continue
+        items.append({
+            "todo_key": f"deadline:exam:{e.id}", "type": "deadline",
+            "title": f"临近截止：{e.title}",
+            "detail": f"截止时间 {e.deadline:%Y-%m-%d %H:%M}",
+            "course_id": e.course_id, "course_title": course_title(e.course_id),
+            "ref_id": e.id, "created_at": e.created_at, "deadline": e.deadline,
+            "jump": {"path": "/teaching",
+                     "query": {"course_id": e.course_id, "tab": "exam"}},
+            "sort_time": e.deadline,
         })
 
     # 5. 学情预警（按 课程×学生 聚合一条，命中规则拼接 detail）

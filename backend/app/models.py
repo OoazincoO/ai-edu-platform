@@ -399,6 +399,7 @@ class Exam(Base):
     title = Column(String(150), nullable=False)  # 考试标题
     description = Column(Text)  # 考试说明
     duration_minutes = Column(Integer, default=0)  # 建议时长（分钟，0 不限；前端计时提示用）
+    deadline = Column(DateTime, nullable=True)  # 截止时间，可空（不限期）；截止后学生不可进入作答/交卷，复盘不受影响
     status = Column(Integer, default=1)  # 1 发布 / 0 草稿
     created_at = Column(DateTime, default=now)  # 创建时间
     questions = relationship("ExamQuestion", back_populates="exam",

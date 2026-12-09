@@ -33,6 +33,7 @@ _ADDS = [
     ("edu_practice_record", "design_file_url", "VARCHAR(500)", None),  # 设计方案文件（md/pdf/Word）存档地址
     ("edu_practice_record", "code_archive_url", "VARCHAR(500)", None),  # 软件程序压缩包（源码工程打包）地址
     ("edu_notification", "broadcast_id", "INTEGER", None),  # 课程广播来源（广播已读统计）
+    ("edu_exam", "deadline", "DATETIME", None),  # 考试截止时间（可空=不限期）
 ]
 
 
