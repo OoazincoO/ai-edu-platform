@@ -49,7 +49,7 @@
                 <span class="mock-price">{{ c.is_free ? '免费' : '¥' + c.price }}</span>
               </div>
               <p class="mock-c-title">{{ c.title }}</p>
-              <p class="mock-c-meta">讲师：{{ c.teacher_name || '平台讲师' }} · ★ {{ c.rating ?? '—' }}</p>
+              <p class="mock-c-meta">讲师：{{ c.teacher_name || '平台讲师' }} · {{ c.rating ? '★ ' + c.rating : '暂无评分' }}</p>
             </div>
           </div>
         </div>
@@ -101,7 +101,7 @@
             <p class="oc-price" :class="{ free: c.is_free }">{{ c.is_free ? '免费' : '¥' + c.price }}</p>
             <div class="oc-meta">
               <span>{{ c.teacher_name || '平台讲师' }}</span>
-              <span>评分 {{ c.rating ?? '—' }}</span>
+              <span>{{ c.rating ? '评分 ' + c.rating : '暂无评分' }}</span>
               <span>{{ c.learner_count ?? 0 }} 人在学</span>
             </div>
           </article>

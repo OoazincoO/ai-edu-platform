@@ -17,7 +17,7 @@
               <el-tag v-else :type="course.is_free ? 'success' : 'danger'">{{ course.is_free ? '免费' : '¥' + course.price }}</el-tag>
               <el-tag v-if="course.status === 0" type="danger">已下架</el-tag>
             </div>
-            <el-rate :model-value="course.rating" disabled allow-half show-score :score-template="String(course.rating || 0)" />
+            <el-rate :model-value="course.rating" disabled allow-half show-score :score-template="course.rating ? String(course.rating) : '暂无评分'" />
             <p class="meta">{{ course.learner_count }} 人在学</p>
             <p class="intro">{{ course.intro || '暂无简介' }}</p>
             <p class="status-row"><span :class="['status-pill', (learnRecord || course.is_free) ? 'ok' : 'lock']">{{ learnRecord ? `✓ 已开始学习 · 已完成 ${doneCount}/${chapters.length} 章` : course.enroll_mode === 'redeem' ? '兑换码课程 · 输入老师提供的兑换码报名' : course.is_free ? '✓ 免费课程 · 已开放' : '付费课程 · 购买后解锁视频与讲义' }}</span></p>
@@ -331,16 +331,20 @@ const teachLabel = computed(() => teachCounts.value ? `本课作业与考试（�
 async function loadTeachCounts() {
   if (!auth.isLoggedIn) return
   try {
-    const [as, es] = await Promise.all([teachingApi.listAssignments(), teachingApi.listExams()])
-    teachExams.value = (es.items || []).filter((x) => x.course_id === id)
+    // 按 course_id 向后端精确取数（未参加的学生后端返回 404，计数保持为空、按钮只显示入口名）
+    const [as, es] = await Promise.all([
+      teachingApi.listAssignments({ course_id: id }),
+      teachingApi.listExams({ course_id: id }),
+    ])
+    teachExams.value = es.items || []
     if (auth.user?.role === 'student') {
       try {
-        const as = await teachingApi.getAssessment(id)
-        if (as && typeof as.mastery_score === 'number') assessScore.value = as.mastery_score
+        const assess = await teachingApi.getAssessment(id)
+        if (assess && typeof assess.mastery_score === 'number') assessScore.value = assess.mastery_score
       } catch { /* 尚未生成评估，按钮不带分数 */ }
     }
     teachCounts.value = {
-      a: (as.items || []).filter((x) => x.course_id === id).length,
+      a: (as.items || []).length,
       e: teachExams.value.length,
     }
   } catch { /* 入口照常显示 */ }
@@ -577,6 +581,7 @@ async function doRedeem() {
     const res = await redeemApi.redeem(redeemCode.value.trim())
     ElMessage.success(res.msg || '兑换成功')
     await load()
+    await loadTeachCounts()
   } catch (e) {
     ElMessage.error(e?.response?.data?.detail || '兑换失败')
   } finally { redeemBusy.value = false }
@@ -588,6 +593,7 @@ async function startLearning() {
   if (res.type === 'learning') {
     learnRecord.value = res.learn_record
     ElMessage.success('已开始学习，去「我的学习」查看进度')
+    await loadTeachCounts()
   } else if (res.type === 'order') {
     pendingOrder.value = res.order
     payVisible.value = true
@@ -602,6 +608,7 @@ async function pay() {
     ElMessage.success(res.msg || '支付成功')
     payVisible.value = false
     await load()
+    await loadTeachCounts()
   } finally { paying.value = false }
 }
 

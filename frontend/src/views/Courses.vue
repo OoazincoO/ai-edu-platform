@@ -60,8 +60,23 @@
       </el-form>
     </el-card>
 
-    <p class="total">共 {{ total }} 门课程</p>
+    <p class="total" v-if="loadedOnce">共 {{ total }} 门课程</p>
+    <p class="total" v-else>正在加载课程…</p>
     <div v-loading="loading" class="card-grid">
+      <template v-if="loading && items.length === 0">
+        <el-card v-for="i in 6" :key="'sk' + i" class="course-card">
+          <el-skeleton animated>
+            <template #template>
+              <el-skeleton-item variant="image" style="height: 140px; border-radius: 10px;" />
+              <div style="padding: 12px 0 2px;">
+                <el-skeleton-item variant="h3" style="width: 60%;" />
+                <el-skeleton-item variant="text" style="margin-top: 10px;" />
+                <el-skeleton-item variant="text" style="width: 45%; margin-top: 8px;" />
+              </div>
+            </template>
+          </el-skeleton>
+        </el-card>
+      </template>
       <el-card v-for="c in items" :key="c.id" class="course-card" shadow="hover" @click="goDetail(c.id)">
         <img v-if="coverFor(c)" class="cover-img" :src="coverFor(c)" :alt="c.title" loading="lazy" />
         <div v-else class="cover">{{ c.title.slice(0, 2) }}</div>
@@ -75,11 +90,11 @@
           <el-tag v-else size="small" :type="c.is_free ? 'success' : 'danger'">{{ c.is_free ? '免费' : '¥' + c.price }}</el-tag>
         </div>
         <p class="meta">讲师：{{ c.teacher_name || '-' }} · {{ c.learner_count }} 人在学</p>
-        <el-rate :model-value="c.rating" disabled allow-half show-score :score-template="String(c.rating || 0)" />
+        <el-rate :model-value="c.rating" disabled allow-half show-score :score-template="c.rating ? String(c.rating) : '暂无评分'" />
       </el-card>
     </div>
-    <el-empty v-if="!loading && items.length === 0" description="没有符合条件的课程" />
-    <el-pagination class="pager" background layout="prev, pager, next, total"
+    <el-empty v-if="loadedOnce && !loading && items.length === 0" description="没有符合条件的课程" />
+    <el-pagination v-if="loadedOnce" class="pager" background layout="prev, pager, next, total"
       :total="total" :page-size="query.size" :current-page="query.page" @current-change="onPage" />
   </div>
 </template>
@@ -94,8 +109,9 @@ import { coverFor } from '../utils/covers'
 // 路由跳转对象，用于进入课程详情；route 用于读取首页搜索带过来的 keyword 参数
 const router = useRouter()
 const route = useRoute()
-// 列表加载状态
+// 列表加载状态；loadedOnce 标记首轮数据已到达（到达前不显示总数/空态，避免误导）
 const loading = ref(false)
+const loadedOnce = ref(false)
 // 当前页课程列表与符合条件的课程总数
 const items = ref([])
 const total = ref(0)
@@ -129,6 +145,7 @@ async function load() {
     const res = await courseApi.list(cleanParams())
     items.value = res.items || []
     total.value = res.total || 0
+    loadedOnce.value = true
   } finally { loading.value = false }
 }
 

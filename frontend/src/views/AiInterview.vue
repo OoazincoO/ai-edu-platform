@@ -5,7 +5,7 @@
       :title="source === 'llm' ? '当前模式：真实大模型（llm）出题与评估' : '当前模式：规则模拟（rule-mock）— 按方向题库出题，按关键词覆盖/长度/结构评估；配置 LLM_API_KEY 后可切换真实大模型'" />
 
     <el-row :gutter="12">
-      <!-- 左：数字人形象区（基础层） -->
+      <!-- 左：数字人形象区 -->
       <el-col :xs="24" :sm="8">
         <el-card class="human-card">
           <div class="human-wrap" :class="{ speaking }">
@@ -18,8 +18,7 @@
             </div>
           </div>
           <p class="human-name">面试官 · 小智</p>
-          <p class="human-note">基础层数字人：扁平插画形象（待机/说话双态）+ 浏览器语音合成朗读，说话时有声波与口型动效。</p>
-          <p class="human-note">增强层（付费数字人视频流 API）未接入，见后端 README 的 TODO 说明。</p>
+          <p class="human-note">面试官小智会用语音朗读每道题目，作答支持语音输入与文字输入两种方式，可在下方开关语音朗读。</p>
           <el-divider />
           <div class="voice-row">
             <span>语音朗读</span>

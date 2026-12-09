@@ -143,3 +143,59 @@ def test_assessment_requires_completion_then_generates(client, student_token, ct
     # 可读取已生成的评估
     r = client.get(f"/api/teaching/courses/{cid}/assessment", headers=auth(student_token))
     assert r.status_code == 200
+
+
+def test_course_filtered_counts_match_detail_page(client, teacher_token, student_token,
+                                                  new_student, ctx):
+    """回归（走查 M1）：课程详情页按 course_id 取作业/考试计数须与实际数据一致。
+
+    详情页前端用 GET /teaching/assignments?course_id= 与 /teaching/exams?course_id=
+    渲染「作业 N · 考试 M」；已参加学生应拿到本课全部已发布条目，未参加学生应 404。
+    """
+    from app.models import Assignment, Exam
+    cid = ctx["own_course_id"]
+    made_a, made_e = [], []
+    for i in range(2):
+        r = client.post("/api/teaching/assignments",
+                        json={"course_id": cid, "title": f"计数回归作业{i}",
+                              "content": "完成练习", "total_score": 100},
+                        headers=auth(teacher_token))
+        assert r.status_code == 200, r.text
+        made_a.append(r.json()["id"])
+    r = client.post("/api/teaching/exams",
+                    json={"course_id": cid, "title": "计数回归考试",
+                          "questions": [{"qtype": "judge", "content": "Python 是解释型语言。",
+                                         "options": [], "answer": [0], "score": 10}]},
+                    headers=auth(teacher_token))
+    assert r.status_code == 200, r.text
+    made_e.append(r.json()["id"])
+
+    # 数据库真值：本课已发布作业/考试总数
+    db = SessionLocal()
+    try:
+        exp_a = db.query(Assignment).filter(
+            Assignment.course_id == cid, Assignment.status == 1).count()
+        exp_e = db.query(Exam).filter(
+            Exam.course_id == cid, Exam.status == 1).count()
+    finally:
+        db.close()
+
+    # 已参加学生按 course_id 取数：总数与真值一致且含刚建的条目，条目不串课
+    r = client.get("/api/teaching/assignments", params={"course_id": cid},
+                   headers=auth(student_token))
+    assert r.status_code == 200, r.text
+    assert r.json()["total"] == exp_a and exp_a >= 2
+    assert all(a["course_id"] == cid for a in r.json()["items"])
+    assert set(made_a) <= {a["id"] for a in r.json()["items"]}
+    r = client.get("/api/teaching/exams", params={"course_id": cid},
+                   headers=auth(student_token))
+    assert r.status_code == 200, r.text
+    assert r.json()["total"] == exp_e and exp_e >= 1
+    assert all(e["course_id"] == cid for e in r.json()["items"])
+    assert set(made_e) <= {e["id"] for e in r.json()["items"]}
+
+    # 未参加学生按 course_id 取数 → 404（详情页据此只显示入口名，不显示假计数）
+    token2, _, _ = new_student
+    for path in ("/api/teaching/assignments", "/api/teaching/exams"):
+        r = client.get(path, params={"course_id": cid}, headers=auth(token2))
+        assert r.status_code == 404, (path, r.text)

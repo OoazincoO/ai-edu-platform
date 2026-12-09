@@ -4,7 +4,8 @@
     <div class="jobs-head">
       <p class="jobs-eyebrow">Career Opportunities</p>
       <h2 class="jobs-title">实习与就业广场</h2>
-      <p class="jobs-sub">共 {{ total }} 个职位——平台精选与 Remotive 实时同步的海外远程岗位，都在这里。</p>
+      <p class="jobs-sub" v-if="loadedOnce">共 {{ total }} 个职位——平台精选与 Remotive 实时同步的海外远程岗位，都在这里。</p>
+      <p class="jobs-sub" v-else>正在加载职位…</p>
     </div>
 
     <el-card class="filter-card">
@@ -36,6 +37,11 @@
     <p v-if="hasExternal" class="src-note">带「Remote」标记的是 Remotive 实时同步的海外远程岗位（每日同步），请通过原文链接投递；其余为平台职位，可站内投递。</p>
 
     <div v-loading="loading" class="job-grid">
+      <template v-if="loading && items.length === 0">
+        <article v-for="i in 4" :key="'sk' + i" class="job-card">
+          <el-skeleton animated :rows="4" />
+        </article>
+      </template>
       <article v-for="j in items" :key="j.id" class="job-card" @click="router.push(`/jobs/${j.id}`)">
         <div class="jc-top">
           <span class="jc-company">{{ j.company_name }}</span>
@@ -54,8 +60,8 @@
         </div>
       </article>
     </div>
-    <el-empty v-if="!loading && items.length === 0" description="没有符合条件的职位" />
-    <el-pagination class="pager" background layout="prev, pager, next, total"
+    <el-empty v-if="loadedOnce && !loading && items.length === 0" description="没有符合条件的职位" />
+    <el-pagination v-if="loadedOnce" class="pager" background layout="prev, pager, next, total"
       :total="total" :page-size="query.size" :current-page="query.page" @current-change="onPage" />
   </div>
 </template>
@@ -68,8 +74,9 @@ import { jobApi } from '../api'
 
 // 路由跳转对象，用于进入职位详情（模板中直接调用）
 const router = useRouter()
-// 列表加载状态
+// 列表加载状态；loadedOnce 标记首轮数据已到达（到达前不显示总数/空态）
 const loading = ref(false)
+const loadedOnce = ref(false)
 // 当前页职位列表与符合条件的职位总数
 const items = ref([])
 const total = ref(0)
@@ -108,6 +115,7 @@ async function load() {
     items.value = res.items || []
     hasExternal.value = items.value.some((j) => j.source === 'remotive')
     total.value = res.total || 0
+    loadedOnce.value = true
   } finally { loading.value = false }
 }
 

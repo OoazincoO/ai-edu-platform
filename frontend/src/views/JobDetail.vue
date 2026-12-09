@@ -1,7 +1,22 @@
 <!-- 页面用途：职位详情页，展示公司与岗位信息，支持收藏（感兴趣）、提交简历申请职位，并可跳转按该职位进行 AI 面试 -->
 <template>
-  <div class="page" v-loading="loading">
+  <div class="page">
     <el-button link :icon="ArrowLeft" @click="router.back()">返回</el-button>
+    <el-card v-if="loading && !job" class="head">
+      <el-skeleton animated>
+        <template #template>
+          <el-skeleton-item variant="h1" style="width: 45%;" />
+          <el-skeleton-item variant="text" style="width: 30%; margin-top: 14px;" />
+          <el-skeleton-item variant="h3" style="width: 20%; margin-top: 26px;" />
+          <el-skeleton-item variant="text" style="margin-top: 10px;" />
+          <el-skeleton-item variant="text" style="width: 70%; margin-top: 8px;" />
+          <el-skeleton-item variant="h3" style="width: 20%; margin-top: 26px;" />
+          <el-skeleton-item variant="text" style="margin-top: 10px;" />
+          <el-skeleton-item variant="text" style="width: 55%; margin-top: 8px;" />
+        </template>
+      </el-skeleton>
+    </el-card>
+    <el-empty v-if="!loading && !job" description="职位不存在或加载失败，请返回列表重试" />
     <template v-if="job">
       <el-card class="head">
         <h2 class="title">{{ job.title }}</h2>
@@ -89,7 +104,7 @@ async function load() {
     job.value = res.job
     isFavorite.value = !!res.is_favorite
     myApplication.value = res.my_application
-  } finally { loading.value = false }
+  } catch { /* 加载失败时 job 保持为空，页面显示空态提示 */ } finally { loading.value = false }
 }
 
 // 登录校验：未登录时提示并跳登录页（带回跳地址），返回是否已登录，供收藏/申请等操作前调用

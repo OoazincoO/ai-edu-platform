@@ -103,6 +103,20 @@
         <el-button text class="more-btn" @click="router.push('/courses')">查看全部<el-icon class="el-icon--right"><ArrowRight /></el-icon></el-button>
       </div>
       <div v-loading="loadingCourses" class="card-grid">
+        <template v-if="loadingCourses && topCourses.length === 0">
+          <el-card v-for="i in 4" :key="'sk' + i" class="course-card">
+            <el-skeleton animated>
+              <template #template>
+                <el-skeleton-item variant="image" style="height: 140px; border-radius: 10px;" />
+                <div style="padding: 12px 0 2px;">
+                  <el-skeleton-item variant="h3" style="width: 60%;" />
+                  <el-skeleton-item variant="text" style="margin-top: 10px;" />
+                  <el-skeleton-item variant="text" style="width: 45%; margin-top: 8px;" />
+                </div>
+              </template>
+            </el-skeleton>
+          </el-card>
+        </template>
         <el-card v-for="c in topCourses" :key="c.id" class="course-card" shadow="hover" @click="router.push(`/courses/${c.id}`)">
           <img v-if="coverFor(c)" class="cover-img" :src="coverFor(c)" :alt="c.title" loading="lazy" />
           <div v-else class="cover">{{ c.title.slice(0, 2) }}</div>
@@ -114,7 +128,7 @@
             <el-tag size="small" :type="c.is_free ? 'success' : 'danger'">{{ c.is_free ? '免费' : '¥' + c.price }}</el-tag>
           </div>
           <p class="meta">讲师：{{ c.teacher_name || '-' }} · {{ c.learner_count }} 人在学</p>
-          <el-rate :model-value="c.rating" disabled allow-half show-score :score-template="String(c.rating || 0)" />
+          <el-rate :model-value="c.rating" disabled allow-half show-score :score-template="c.rating ? String(c.rating) : '暂无评分'" />
         </el-card>
       </div>
       <el-empty v-if="!loadingCourses && topCourses.length === 0" description="暂无课程" />
