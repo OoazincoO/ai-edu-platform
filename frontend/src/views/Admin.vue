@@ -253,7 +253,17 @@
         <el-table-column prop="study_minutes" label="时长(分钟)" width="100" />
         <el-table-column prop="status" label="状态" width="90" />
         <el-table-column label="最近学习" min-width="140"><template #default="{ row }">{{ fmtTime(row.updated_at) }}</template></el-table-column>
+        <el-table-column v-if="learnersCourse?.kind === 'practice'" label="实训" width="110">
+          <template #default="{ row }">
+            <el-button size="small" type="primary" plain :loading="submissionLoadingId === row.user_id" @click="openSubmission(row)">提交情况</el-button>
+          </template>
+        </el-table-column>
       </el-table>
+    </el-dialog>
+
+    <!-- 提交情况弹窗（实训课学员）：内容与实训页老师详情共用 PracticeRecordDetail 组件 -->
+    <el-dialog v-model="submissionVisible" :title="`提交情况 · ${submissionRecord?.student_name || ''}`" width="min(680px, 94vw)" append-to-body>
+      <PracticeRecordDetail v-if="submissionRecord" :record="submissionRecord" />
     </el-dialog>
 
     <!-- 讲师编辑弹窗 -->
@@ -311,7 +321,8 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { adminApi, courseApi, jobApi, redeemApi } from '../api'
+import { adminApi, courseApi, jobApi, practiceApi, redeemApi } from '../api'
+import PracticeRecordDetail from '../components/PracticeRecordDetail.vue'
 import { useAuthStore } from '../store/auth'
 
 // 登录状态仓库，用于按管理员/教师角色控制页签与按钮可见范围
@@ -522,6 +533,27 @@ async function openLearners(row) {
   const res = await courseApi.learners(row.id)
   learners.value = res.items || []
   learnersVisible.value = true
+}
+
+// ---- 提交情况（实训课学员） ----
+// 拉本课全部实训记录、按 student_id 与学员行 user_id 匹配；无记录说明该生只报了名还没选项目
+const submissionVisible = ref(false)
+const submissionRecord = ref(null)
+const submissionLoadingId = ref(null)
+
+async function openSubmission(row) {
+  submissionLoadingId.value = row.user_id
+  try {
+    const res = await practiceApi.courseRecords(learnersCourse.value.id)
+    const rec = (res.items || []).find((r) => r.student_id === row.user_id)
+    if (!rec) return ElMessage.info('该生尚未开始实训')
+    submissionRecord.value = rec
+    submissionVisible.value = true
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.detail || '加载提交情况失败')
+  } finally {
+    submissionLoadingId.value = null
+  }
 }
 
 // ---- 讲师 ----

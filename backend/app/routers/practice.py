@@ -103,6 +103,7 @@ def record_out(r: PracticeRecord) -> dict:
         "circuit_netlist_url": r.circuit_netlist_url,
         "circuit_desc": r.circuit_desc,
         "code_text": r.code_text,
+        "code_archive_url": r.code_archive_url,
         "impl_feedback": _loads(r.impl_feedback),
         "impl_source": r.impl_source,
         "impl_confirmed_at": r.impl_confirmed_at,
@@ -481,11 +482,102 @@ def _code_compile_check(code: str) -> dict:
             "detail": "语法检查未通过：" + "；".join(err[:3])}
 
 
+_ARCHIVE_MAX_ENTRIES = 200               # zip 解包条目数上限
+_ARCHIVE_MAX_BYTES = 20 * 1024 * 1024    # zip 解出总大小上限
+
+
+def _archive_format(url: str) -> str:
+    """按落盘文件名判定程序压缩包格式（上传命名保留原后缀；.tar.gz 落盘取到 .gz）。"""
+    name = Path(url or "").name.lower()
+    for suffix, fmt in ((".zip", "zip"), (".tar.gz", "tar.gz"), (".tgz", "tar.gz"),
+                        (".rar", "rar"), (".7z", "7z"), (".tar", "tar"), (".gz", "gz")):
+        if name.endswith(suffix):
+            return fmt
+    return "unknown"
+
+
+def _extract_zip_sources(path: Path) -> dict:
+    """安全解包 zip 并收集 .c/.h 源码：跳过绝对路径与含 .. 的穿越条目，
+    条目数与解出总大小设上限；源码读回内存供静态/编译检查。
+    返回 {"files": [源码相对路径], "sources": {路径: 文本}, "truncated": bool}"""
+    import zipfile
+    files, sources, total, entries, truncated = [], {}, 0, 0, False
+    with zipfile.ZipFile(path) as zf:
+        with tempfile.TemporaryDirectory(prefix="edu-archive-") as td:
+            root = Path(td)
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                rel = info.filename.replace("\\", "/")
+                parts = [p for p in rel.split("/") if p not in ("", ".")]
+                if not parts or any(p == ".." for p in parts) or rel.startswith("/"):
+                    continue  # 路径穿越条目直接跳过，不落盘
+                entries += 1
+                if entries > _ARCHIVE_MAX_ENTRIES or total + info.file_size > _ARCHIVE_MAX_BYTES:
+                    truncated = True
+                    break
+                total += info.file_size
+                dest = root.joinpath(*parts)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(zf.read(info))
+                if rel.lower().endswith((".c", ".h")):
+                    files.append(rel)
+                    sources[rel] = dest.read_text(encoding="utf-8", errors="replace")
+    return {"files": files, "sources": sources, "truncated": truncated}
+
+
+def _check_code_archive(url: Optional[str]):
+    """程序压缩包检测：返回 (code_archive 段, 静态检查 issues, 编译检查结果)。
+
+    .zip 在线解析并对包内主 .c 文件复用既有静态检查与 gcc 语法验证；
+    其余格式、文件缺失与解包失败一律如实降级——只存档、不做代码检查。"""
+    fmt = _archive_format(url or "")
+    base = {"format": fmt, "filename": Path(url or "").name}
+    unavailable = {"status": "unavailable",
+                   "detail": "程序以压缩包提交且未在线解析，未做编译验证"}
+    if fmt != "zip":
+        return ({**base, "parsed": False, "files": [],
+                 "note": "程序压缩包已存档，该格式暂不支持在线解析，未做代码检查"},
+                [], unavailable)
+    path = UPLOAD_ROOT / "practice" / Path(url or "").name
+    if not path.is_file():
+        return ({**base, "parsed": False, "files": [],
+                 "note": "程序压缩包文件不存在，无法解析，未做代码检查"},
+                [], unavailable)
+    try:
+        extracted = _extract_zip_sources(path)
+    except Exception as e:
+        return ({**base, "parsed": False, "files": [],
+                 "note": f"程序压缩包解包失败（{e}），未做代码检查"},
+                [], unavailable)
+    files, sources = extracted["files"], extracted["sources"]
+    if not files:
+        return ({**base, "parsed": True, "files": [],
+                 "note": "压缩包已解析，但包内未发现 .c/.h 源码文件，未做代码检查"},
+                [], {"status": "unavailable",
+                     "detail": "压缩包内未发现 .c 源码，未做编译验证"})
+    # 主 .c 文件：优先 main.c，其次内容最长的 .c；只有 .h 时取第一个源文件
+    c_files = [f for f in files if f.lower().endswith(".c")]
+    pool = c_files or files
+    main_file = next((f for f in pool if Path(f).name.lower() == "main.c"),
+                     max(pool, key=lambda f: len(sources.get(f, ""))))
+    code = sources.get(main_file, "")
+    issues = code_runner.check_code(code, "C")
+    compile_check = _code_compile_check(code)
+    note = (f"压缩包已解析，共 {len(files)} 个源码文件；"
+            f"已对主文件 {main_file} 做静态检查与编译验证")
+    if extracted["truncated"]:
+        note += "（包内文件较多，超出上限部分未解析）"
+    return ({**base, "parsed": True, "files": files, "main_file": main_file,
+             "note": note}, issues, compile_check)
+
+
 @router.post("/records/{rid}/implement", response_model=dict)
 def submit_implement(rid: int, body: PracticeImplementIn,
                      user: User = Depends(get_current_user),
                      db: Session = Depends(get_db)):
-    """提交电路三件套 + 电路说明 + C 代码：须处于实现阶段（方案已确认）。"""
+    """提交电路三件套 + 电路说明 + 程序（压缩包为现行形式，代码文本兼容）：
+    须处于实现阶段（方案已确认）。"""
     r = _get_own_record_or_404(db, user, rid)
     if r.stage != "implement":
         raise HTTPException(status_code=400,
@@ -494,7 +586,10 @@ def submit_implement(rid: int, body: PracticeImplementIn,
     r.circuit_source_url = body.circuit_source_url
     r.circuit_netlist_url = body.circuit_netlist_url
     r.circuit_desc = body.circuit_desc
-    r.code_text = body.code_text
+    if body.code_archive_url:
+        r.code_archive_url = body.code_archive_url
+    if body.code_text:
+        r.code_text = body.code_text
     _history(r, "submit_implement")
     _sync_progress(db, r)
     db.commit()
@@ -505,21 +600,28 @@ def submit_implement(rid: int, body: PracticeImplementIn,
 @router.post("/records/{rid}/implement/review", response_model=dict)
 def review_implement(rid: int, user: User = Depends(get_current_user),
                      db: Session = Depends(get_db)):
-    """实现阶段检测：网表解析 + 与方案一致性 + C 代码静态检查/语法验证
+    """实现阶段检测：网表解析 + 与方案一致性 + 程序检查（压缩包 .zip 解析
+    包内源码做静态检查/语法验证，其余格式如实降级；旧记录查 code_text 正文）
     （+ 大模型可用时结合电路说明给总评）。意见仅供参考，不改变 stage。"""
     r = _get_own_record_or_404(db, user, rid)
     if r.stage != "implement":
         raise HTTPException(status_code=400, detail="当前不在电路与程序阶段")
     if not r.circuit_netlist_url:
-        raise HTTPException(status_code=400, detail="请先提交电路三件套与 C 代码再检测")
+        raise HTTPException(status_code=400, detail="请先提交电路三件套与程序再检测")
     netlist_text = _read_upload_text(r.circuit_netlist_url)
     netlist = _parse_netlist(netlist_text)
     haystack = ((netlist_text or "") + "\n" + (r.circuit_desc or "")).lower()
     keywords = _extract_part_keywords(r.design_text or "")
     found = [k for k in keywords if k in haystack]
     missing = [k for k in keywords if k not in haystack]
-    issues = code_runner.check_code(r.code_text or "", "C")
-    compile_check = _code_compile_check(r.code_text or "")
+    # 程序检查：现行形式为压缩包（.zip 在线解析，其余格式如实降级）；
+    # 无压缩包时回退旧形式，对 code_text 正文做同样的静态/编译检查
+    code_archive = None
+    if r.code_archive_url:
+        code_archive, issues, compile_check = _check_code_archive(r.code_archive_url)
+    else:
+        issues = code_runner.check_code(r.code_text or "", "C")
+        compile_check = _code_compile_check(r.code_text or "")
     suggestions = []
     if netlist["readable"] and not netlist["has_gnd"]:
         suggestions.append("网表中未检出 GND 网络，请确认地线连接后重新导出网表")
@@ -536,6 +638,8 @@ def review_implement(rid: int, user: User = Depends(get_current_user),
                f"电源网络 {len(netlist['power_nets'])} 个；"
                f"方案器件一致性：{len(found)}/{len(keywords)} 个关键词对上；"
                f"C 代码静态检查 {len(issues)} 个问题，编译验证：{compile_check['status']}。")
+    if code_archive:
+        summary += f"程序压缩包（{code_archive['format']}）：{code_archive['note']}。"
     source = "rule-mock"
     llm = _llm(
         "请评审单片机课程学生提交的电路与程序实现，只输出 JSON。\n"
@@ -552,6 +656,7 @@ def review_implement(rid: int, user: User = Depends(get_current_user),
     feedback = {"netlist": netlist,
                 "consistency": {"keywords": keywords, "found": found, "missing": missing},
                 "code_check": {"issues": issues, "compile": compile_check},
+                "code_archive": code_archive,
                 "summary": summary, "suggestions": suggestions}
     r.impl_feedback = json.dumps(feedback, ensure_ascii=False)
     r.impl_source = source
@@ -563,12 +668,19 @@ def review_implement(rid: int, user: User = Depends(get_current_user),
 @router.post("/records/{rid}/implement/confirm", response_model=dict)
 def confirm_implement(rid: int, user: User = Depends(get_current_user),
                       db: Session = Depends(get_db)):
-    """学生确认电路与程序无误 → 进入作品提交阶段（决策 2）。"""
+    """学生确认电路与程序无误 → 进入作品提交阶段（决策 2）。
+
+    门控：三件套齐 + 电路说明 + 程序（压缩包为现行形式；旧记录有 code_text
+    正文亦放行，兼容存量数据）。"""
     r = _get_own_record_or_404(db, user, rid)
     if r.stage != "implement":
         raise HTTPException(status_code=400, detail="当前不在电路与程序阶段")
-    if not r.circuit_netlist_url:
-        raise HTTPException(status_code=400, detail="请先提交电路三件套与 C 代码")
+    if not (r.circuit_preview_url and r.circuit_source_url and r.circuit_netlist_url):
+        raise HTTPException(status_code=400, detail="请先提交完整的电路三件套（预览图/源文件/网表）")
+    if not (r.circuit_desc or "").strip():
+        raise HTTPException(status_code=400, detail="请先填写电路说明")
+    if not r.code_archive_url and not (r.code_text or "").strip():
+        raise HTTPException(status_code=400, detail="请先提交程序压缩包（源码工程打包）")
     r.stage = "final"
     r.impl_confirmed_at = datetime.now()
     _history(r, "implement_confirm")
@@ -594,6 +706,40 @@ def submit_final(rid: int, body: PracticeFinalIn,
     r.stage = "done"
     _history(r, "submit_final")
     _sync_progress(db, r)
+    db.commit()
+    db.refresh(r)
+    return record_out(r)
+
+
+# ---------------- 阶段回退（学生主动返回上一步修改） ----------------
+
+@router.post("/records/{rid}/rollback", response_model=dict)
+def rollback_stage(rid: int, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """学生主动回退恰好一阶修改上一阶段：implement→design、final→implement。
+
+    回退只清目标阶段的确认时间（该阶段恢复可编辑、须重新确认才再推进），
+    后续阶段已提交的内容一律保留不删；design（无可回退）与 done（已交
+    作品完成实训）拒绝。进度按回退后的实际状态强制写回学习记录（允许回落）。"""
+    r = _get_own_record_or_404(db, user, rid)
+    if r.stage == "design":
+        raise HTTPException(status_code=400,
+                            detail="当前已在设计方案阶段，没有可回退的上一步")
+    if r.stage == "done":
+        raise HTTPException(status_code=400,
+                            detail="作品已提交、实训已完成，无法回退（如需修改请联系老师）")
+    if r.stage == "implement":
+        r.stage = "design"
+        r.design_confirmed_at = None
+        target = "设计方案"
+    elif r.stage == "final":
+        r.stage = "implement"
+        r.impl_confirmed_at = None
+        target = "电路与程序"
+    else:
+        raise HTTPException(status_code=400, detail="当前阶段无法回退")
+    _history(r, "rollback_stage", target)
+    _sync_progress(db, r, force=True)
     db.commit()
     db.refresh(r)
     return record_out(r)

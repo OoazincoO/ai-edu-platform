@@ -474,7 +474,8 @@ class PracticeRecord(Base):
     circuit_source_url = Column(String(500))  # 电路三件套②：EDA 源文件
     circuit_netlist_url = Column(String(500))  # 电路三件套③：网表文件（AI 解析检测的对象）
     circuit_desc = Column(Text)  # 电路说明文字
-    code_text = Column(Text)  # 软件程序（C 语言）正文
+    code_text = Column(Text)  # 软件程序（C 语言）正文（旧提交形式，保留兼容回显）
+    code_archive_url = Column(String(500))  # 软件程序压缩包地址（现行提交形式：源码工程打包 .zip/.rar/.7z/.tar.gz）
     impl_feedback = Column(Text)  # 最近一次实现阶段检测意见（JSON 文本）
     impl_source = Column(String(20))  # 实现检测来源：llm / rule-mock
     impl_confirmed_at = Column(DateTime, nullable=True)  # 学生确认实现无误的时间

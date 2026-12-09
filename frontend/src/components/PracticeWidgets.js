@@ -58,6 +58,12 @@ export const FeedbackView = defineComponent({
         nodes.push(h('p', { style: 'color:var(--el-text-color-secondary);font-size:13px' },
           `方案器件一致性：对上 ${(c.found || []).join('、') || '无'}；未对上 ${(c.missing || []).join('、') || '无'}`))
       }
+      if (fb.code_archive) {
+        const a = fb.code_archive
+        nodes.push(h('p', { style: 'color:var(--el-text-color-secondary);font-size:13px' }, a.parsed
+          ? `程序压缩包（${a.format}）：${a.note || '已解析'}${(a.files || []).length ? '；源码文件：' + a.files.join('、') : ''}`
+          : `程序压缩包（${a.format}）：${a.note || '已存档，未在线解析'}`))
+      }
       if (fb.code_check) {
         const cc = fb.code_check
         nodes.push(h('p', { style: 'color:var(--el-text-color-secondary);font-size:13px' },

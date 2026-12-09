@@ -132,6 +132,7 @@ export const practiceApi = {
   reviewImplement: (rid) => http.post(`/practice/records/${rid}/implement/review`, {}, { timeout: AI_TIMEOUT }),
   confirmImplement: (rid) => http.post(`/practice/records/${rid}/implement/confirm`),
   submitFinal: (rid, data) => http.post(`/practice/records/${rid}/final`, data),
+  rollback: (rid) => http.post(`/practice/records/${rid}/rollback`),
   courseRecords: (courseId) => http.get(`/practice/courses/${courseId}/records`),
   scoreRecord: (rid, data) => http.post(`/practice/records/${rid}/score`, data),
   // 项目更换申请：选定即锁定，更换须学生提交申请、老师审批（学生看自己的，老师看本课的）

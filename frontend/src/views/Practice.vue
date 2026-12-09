@@ -205,14 +205,15 @@
             <el-form-item label="电路说明">
               <el-input v-model="implForm.circuit_desc" type="textarea" :rows="3" placeholder="说明电路组成、关键器件与连接关系" />
             </el-form-item>
-            <el-form-item label="C 语言程序">
-              <el-input v-model="implForm.code_text" type="textarea" :rows="10" class="code-input" placeholder="粘贴完整的 C 语言源程序" />
+            <el-form-item label="程序压缩包">
+              <UploadField v-model="implForm.code_archive_url" accept=".zip,.rar,.7z,.tar,.gz" tip="提交源码工程压缩包（.zip 可在线解析检测，.rar/.7z/.tar.gz 仅存档）" />
             </el-form-item>
           </el-form>
           <div class="actions">
             <el-button type="primary" :loading="saving" @click="submitImplement">提交/更新</el-button>
             <el-button :loading="reviewing" @click="reviewImplement">AI 检测</el-button>
             <el-button type="success" :disabled="!record.circuit_netlist_url" @click="confirmImplement">确认无误，进入下一阶段</el-button>
+            <el-button plain :loading="saving" @click="rollbackStage('设计方案')">返回上一步修改</el-button>
           </div>
         </template>
         <template v-else>
@@ -222,7 +223,8 @@
             网表：<a :href="record.circuit_netlist_url" target="_blank">下载</a>
           </p>
           <p class="readonly-text">{{ record.circuit_desc }}</p>
-          <el-collapse><el-collapse-item title="查看 C 代码"><pre class="code-view">{{ record.code_text }}</pre></el-collapse-item></el-collapse>
+          <p v-if="record.code_archive_url" class="meta">程序压缩包：<a :href="record.code_archive_url" target="_blank">{{ fileName(record.code_archive_url) }}</a></p>
+          <el-collapse v-if="record.code_text"><el-collapse-item title="查看 C 代码"><pre class="code-view">{{ record.code_text }}</pre></el-collapse-item></el-collapse>
         </template>
         <FeedbackView v-if="record.impl_feedback" :feedback="record.impl_feedback" :source="record.impl_source" kind="impl" />
       </el-card>
@@ -244,6 +246,7 @@
           <el-input v-model="finalNote" type="textarea" :rows="3" placeholder="作品说明：完成情况、实物/演示情况、未完成部分等" class="block-sm" />
           <div class="actions">
             <el-button type="success" :disabled="finalFiles.length === 0" :loading="saving" @click="submitFinal">提交作品</el-button>
+            <el-button plain :loading="saving" @click="rollbackStage('电路与程序')">返回上一步修改</el-button>
           </div>
         </template>
         <template v-else>
@@ -277,26 +280,9 @@
       </template>
     </el-dialog>
 
-    <!-- 记录详情弹窗（老师） -->
+    <!-- 记录详情弹窗（老师）：内容与后台「提交情况」共用 PracticeRecordDetail 组件 -->
     <el-dialog v-model="detailVisible" title="实训记录详情" width="min(680px, 94vw)">
-      <template v-if="detailRecord">
-        <p><b>{{ detailRecord.student_name }}</b> · {{ detailRecord.project_title }} · 阶段：{{ stageLabel(detailRecord.stage) }}</p>
-        <h4>设计方案</h4>
-        <p class="readonly-text">{{ detailRecord.design_text || '（未提交）' }}</p>
-        <p v-if="detailRecord.design_file_url" class="meta">方案文件：<a :href="detailRecord.design_file_url" target="_blank">{{ fileName(detailRecord.design_file_url) }}</a></p>
-        <FeedbackView v-if="detailRecord.design_feedback" :feedback="detailRecord.design_feedback" :source="detailRecord.design_source" kind="design" />
-        <h4>电路与程序</h4>
-        <p class="meta" v-if="detailRecord.circuit_netlist_url">
-          预览图：<a :href="detailRecord.circuit_preview_url" target="_blank">打开</a> ·
-          源文件：<a :href="detailRecord.circuit_source_url" target="_blank">下载</a> ·
-          网表：<a :href="detailRecord.circuit_netlist_url" target="_blank">下载</a>
-        </p>
-        <p class="readonly-text">{{ detailRecord.circuit_desc || '（未提交）' }}</p>
-        <FeedbackView v-if="detailRecord.impl_feedback" :feedback="detailRecord.impl_feedback" :source="detailRecord.impl_source" kind="impl" />
-        <h4>作品</h4>
-        <ul class="file-list"><li v-for="(f, i) in detailRecord.final_files" :key="i"><a :href="f" target="_blank">{{ fileName(f) }}</a></li></ul>
-        <p class="readonly-text">{{ detailRecord.final_note || '' }}</p>
-      </template>
+      <PracticeRecordDetail v-if="detailRecord" :record="detailRecord" />
     </el-dialog>
 
     <!-- 评分弹窗（老师） -->
@@ -341,6 +327,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { FeedbackView, UploadField } from '../components/PracticeWidgets'
+import PracticeRecordDetail from '../components/PracticeRecordDetail.vue'
 import { courseApi, practiceApi } from '../api'
 import { useAuthStore } from '../store/auth'
 
@@ -361,7 +348,7 @@ const records = ref([])
 const designText = ref('')
 const designFileUrl = ref('')
 const designExpanded = ref(false) // 方案阶段完成后的折叠态：默认收起，展开仅看方案内容（不含 AI 建议）
-const implForm = reactive({ circuit_preview_url: '', circuit_source_url: '', circuit_netlist_url: '', circuit_desc: '', code_text: '' })
+const implForm = reactive({ circuit_preview_url: '', circuit_source_url: '', circuit_netlist_url: '', circuit_desc: '', code_text: '', code_archive_url: '' })
 const finalFiles = ref([])
 const finalNote = ref('')
 const saving = ref(false)
@@ -405,7 +392,8 @@ function syncFromRecord() {
     circuit_source_url: record.value.circuit_source_url || '',
     circuit_netlist_url: record.value.circuit_netlist_url || '',
     circuit_desc: record.value.circuit_desc || '',
-    code_text: record.value.code_text || ''
+    code_text: record.value.code_text || '',
+    code_archive_url: record.value.code_archive_url || ''
   })
   finalFiles.value = [...(record.value.final_files || [])]
   finalNote.value = record.value.final_note || ''
@@ -511,7 +499,8 @@ async function confirmDesign() {
 async function submitImplement() {
   if (!implForm.circuit_preview_url || !implForm.circuit_source_url || !implForm.circuit_netlist_url)
     return ElMessage.warning('三件套（预览图/源文件/网表）需全部上传')
-  if (!implForm.code_text.trim()) return ElMessage.warning('C 代码不能为空')
+  if (!implForm.code_archive_url && !(implForm.code_text || '').trim())
+    return ElMessage.warning('请上传程序压缩包（源码工程打包）')
   saving.value = true
   try { record.value = await practiceApi.submitImplement(record.value.id, { ...implForm }); ElMessage.success('已提交') }
   finally { saving.value = false }
@@ -532,6 +521,23 @@ async function confirmImplement() {
   record.value = await practiceApi.confirmImplement(record.value.id)
   syncFromRecord()
   ElMessage.success('已进入作品提交阶段')
+}
+
+// 返回上一步修改：回退恰好一阶，回退后须重新确认该阶段；后续阶段已填内容后端保留不删
+async function rollbackStage(prevLabel) {
+  try {
+    await ElMessageBox.confirm(
+      `回退到「${prevLabel}」阶段修改？回退后需要重新确认该阶段才能继续向后推进；后续阶段已填写的内容会保留，不会丢失。`,
+      '返回上一步', { type: 'warning', confirmButtonText: '确认回退', cancelButtonText: '取消' })
+  } catch { return }
+  saving.value = true
+  try {
+    record.value = await practiceApi.rollback(record.value.id)
+    syncFromRecord()
+    ElMessage.success(`已回退到${prevLabel}阶段，请修改后重新确认`)
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.detail || '回退失败')
+  } finally { saving.value = false }
 }
 
 function onFinalFileSuccess(res) {

@@ -48,7 +48,8 @@ PRACTICE_DIR = UPLOAD_ROOT / "practice"
 # 设计方案文件另支持 .md 与 Word 文档（.doc/.docx）
 PRACTICE_EXT = {".png", ".jpg", ".jpeg", ".pdf", ".zip", ".json", ".txt",
                 ".net", ".sch", ".kicad_sch", ".csv", ".xlsx", ".c", ".h",
-                ".md", ".doc", ".docx"}
+                ".md", ".doc", ".docx",
+                ".rar", ".7z", ".tar", ".gz"}  # 程序源码工程压缩包（tar.gz 的后缀取到 .gz）
 PRACTICE_MAX_BYTES = 20 * 1024 * 1024
 
 
@@ -61,7 +62,7 @@ async def upload_practice(file: UploadFile = File(...), _user=Depends(get_curren
     """
     ext = Path(file.filename or "").suffix.lower()
     if ext not in PRACTICE_EXT:
-        raise HTTPException(400, "不支持的文件类型，允许：图片 / pdf / zip / json / txt / "
+        raise HTTPException(400, "不支持的文件类型，允许：图片 / pdf / zip / rar / 7z / tar / gz / json / txt / "
                                  "net / sch / kicad_sch / csv / xlsx / c / h / md / doc / docx")
     data = await file.read()
     if not data:

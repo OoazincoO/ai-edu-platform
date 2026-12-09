@@ -170,7 +170,9 @@ def test_teacher_records_and_score(client, teacher_token, pctx):
     netlist = _upload(client, token, "b.net", b"U1 STM32F103\nGND NET\nVCC NET\n")
     client.post(f"/api/practice/records/{rid}/implement",
                 json={"circuit_preview_url": "p", "circuit_source_url": "s",
-                      "circuit_netlist_url": netlist, "code_text": "int main(void){return 0;}"},
+                      "circuit_netlist_url": netlist,
+                      "circuit_desc": "主控板电路说明",
+                      "code_text": "int main(void){return 0;}"},
                 headers=auth(token))
     client.post(f"/api/practice/records/{rid}/implement/confirm", headers=auth(token))
     client.post(f"/api/practice/records/{rid}/final",

@@ -31,6 +31,7 @@ _ADDS = [
     ("edu_course", "enroll_mode", "VARCHAR(20) NOT NULL DEFAULT 'open'",
      "UPDATE edu_course SET enroll_mode = CASE WHEN is_free THEN 'open' ELSE 'paid' END"),
     ("edu_practice_record", "design_file_url", "VARCHAR(500)", None),  # 设计方案文件（md/pdf/Word）存档地址
+    ("edu_practice_record", "code_archive_url", "VARCHAR(500)", None),  # 软件程序压缩包（源码工程打包）地址
 ]
 
 

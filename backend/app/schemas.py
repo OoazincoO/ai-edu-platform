@@ -544,12 +544,16 @@ class PracticeDesignIn(BaseModel):
 
 
 class PracticeImplementIn(BaseModel):
-    """实现阶段提交请求：电路三件套地址 + 电路说明 + C 代码正文。"""
+    """实现阶段提交请求：电路三件套地址 + 电路说明 + 程序提交。
+
+    程序现行形式为源码工程压缩包（code_archive_url）；code_text 为旧形式，
+    保留兼容（旧记录回显、旧客户端提交），两者至少其一由确认门控校验。"""
     circuit_preview_url: str = Field(min_length=1, max_length=500)
     circuit_source_url: str = Field(min_length=1, max_length=500)
     circuit_netlist_url: str = Field(min_length=1, max_length=500)
     circuit_desc: Optional[str] = Field(default=None, max_length=5000)
-    code_text: str = Field(min_length=1, max_length=20000)
+    code_text: Optional[str] = Field(default=None, max_length=20000)
+    code_archive_url: Optional[str] = Field(default=None, max_length=500)
 
 
 class PracticeFinalIn(BaseModel):
