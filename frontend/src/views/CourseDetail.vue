@@ -12,15 +12,21 @@
               <el-tag type="info">{{ course.tech_system || '-' }}</el-tag>
               <el-tag type="info">{{ course.direction || '-' }}</el-tag>
               <el-tag type="warning">{{ course.level || '-' }}</el-tag>
-              <el-tag :type="course.is_free ? 'success' : 'danger'">{{ course.is_free ? '免费' : '¥' + course.price }}</el-tag>
+              <el-tag v-if="course.kind === 'practice'" type="primary">实训课</el-tag>
+              <el-tag v-if="course.enroll_mode === 'redeem'" type="warning">兑换码课程</el-tag>
+              <el-tag v-else :type="course.is_free ? 'success' : 'danger'">{{ course.is_free ? '免费' : '¥' + course.price }}</el-tag>
               <el-tag v-if="course.status === 0" type="danger">已下架</el-tag>
             </div>
             <el-rate :model-value="course.rating" disabled allow-half show-score :score-template="String(course.rating || 0)" />
             <p class="meta">{{ course.learner_count }} 人在学</p>
             <p class="intro">{{ course.intro || '暂无简介' }}</p>
-            <p class="status-row"><span :class="['status-pill', (learnRecord || course.is_free) ? 'ok' : 'lock']">{{ learnRecord ? `✓ 已开始学习 · 已完成 ${doneCount}/${chapters.length} 章` : course.is_free ? '✓ 免费课程 · 已开放' : '付费课程 · 购买后解锁视频与讲义' }}</span></p>
+            <p class="status-row"><span :class="['status-pill', (learnRecord || course.is_free) ? 'ok' : 'lock']">{{ learnRecord ? `✓ 已开始学习 · 已完成 ${doneCount}/${chapters.length} 章` : course.enroll_mode === 'redeem' ? '兑换码课程 · 输入老师提供的兑换码报名' : course.is_free ? '✓ 免费课程 · 已开放' : '付费课程 · 购买后解锁视频与讲义' }}</span></p>
             <div class="actions">
-              <el-button v-if="!learnRecord" type="primary" size="large" @click="startLearning">
+              <template v-if="!learnRecord && course.enroll_mode === 'redeem'">
+                <el-input v-model="redeemCode" placeholder="输入课程兑换码" size="large" style="width:240px" @keyup.enter="doRedeem" />
+                <el-button type="primary" size="large" :loading="redeemBusy" @click="doRedeem">兑换报名</el-button>
+              </template>
+              <el-button v-else-if="!learnRecord" type="primary" size="large" @click="startLearning">
                 {{ course.is_free ? '开始学习' : '下单并开始学习' }}
               </el-button>
               <el-button v-else type="success" size="large" disabled>已开始学习（进度 {{ learnRecord.progress }}%）</el-button>
@@ -51,6 +57,12 @@
             </el-card>
           </el-col>
         </el-row>
+      </el-card>
+
+      <el-card v-if="course.kind === 'practice' && (learnRecord || hasTeachAccess)" class="block practice-entry">
+        <h3>实训流程</h3>
+        <p class="meta">本课是实训课：选项目 → 设计方案 → 电路与程序 → 提交作品，四阶段推进，进度按阶段计算。</p>
+        <el-button type="primary" @click="router.push('/practice/' + id)">进入实训流程</el-button>
       </el-card>
 
       <el-card v-if="chapters.length && learnRecord" class="block">
@@ -185,7 +197,7 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
-import { aiApi, courseApi, teachingApi } from '../api'
+import { aiApi, courseApi, redeemApi, teachingApi } from '../api'
 import { useAuthStore } from '../store/auth'
 import { coverFor } from '../utils/covers'
 import AiCompanion from '../components/AiCompanion.vue'
@@ -483,6 +495,22 @@ async function toggleFav() {
 }
 
 // 开始学习：免费或已购课程直接生成学习记录；付费未购课程返回订单，转入模拟支付弹窗
+// 兑换码报名：成功后重新拉详情（学习记录与解锁状态随之刷新）
+const redeemCode = ref('')
+const redeemBusy = ref(false)
+async function doRedeem() {
+  if (!auth.isLoggedIn) return router.push({ path: '/login', query: { redirect: route.fullPath } })
+  if (!redeemCode.value.trim()) return ElMessage.warning('请输入兑换码')
+  redeemBusy.value = true
+  try {
+    const res = await redeemApi.redeem(redeemCode.value.trim())
+    ElMessage.success(res.msg || '兑换成功')
+    await load()
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.detail || '兑换失败')
+  } finally { redeemBusy.value = false }
+}
+
 async function startLearning() {
   if (!requireLogin()) return
   const res = await courseApi.start(id)

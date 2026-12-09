@@ -28,6 +28,7 @@ const routes = [
       { path: 'ai/interview', name: 'ai-interview', component: () => import('../views/AiInterview.vue'), meta: { title: '数字人 AI 面试' } },
       { path: 'notifications', name: 'notifications', component: () => import('../views/Notifications.vue'), meta: { title: '学习提醒' } },
       { path: 'teaching', name: 'teaching', component: () => import('../views/Teaching.vue'), meta: { title: '作业及考试' } },
+      { path: 'practice/:courseId', name: 'practice', component: () => import('../views/Practice.vue'), meta: { title: '实训流程' } },
       { path: 'teaching/exam/:id', name: 'exam-take', component: () => import('../views/ExamTake.vue'), meta: { title: '参加考试' } },
       { path: 'community', name: 'community', component: () => import('../views/Community.vue'), meta: { public: true, title: '学习社区' } },
       { path: 'community/:id', name: 'community-post', component: () => import('../views/CommunityPost.vue'), meta: { public: true, title: '帖子详情' } }

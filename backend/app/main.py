@@ -19,15 +19,19 @@ from .config import JWT_SECRET_IS_DEFAULT
 from .database import Base, SessionLocal, engine
 from .migrate import ensure_schema
 from .models import User
-from .routers import admin, ai, auth, community, courses, jobs, notifications, teaching, uploads
+from .routers import (admin, ai, auth, community, courses, jobs, notifications,
+                      practice, redeem, teaching, uploads)
 from .routers.notifications import generate_notifications_for_user
 from .seed import seed
 
 app = FastAPI(title="智慧教育平台 + AI 学习助手", version="0.2.0")
 
 # 集中挂载各业务路由：每个路由模块自带前缀与权限校验，这里只做注册，不做逻辑
-for r in (auth, courses, jobs, admin, ai, notifications, community, uploads, teaching):
+for r in (auth, courses, jobs, admin, ai, notifications, community, uploads, teaching, redeem):
     app.include_router(r.router)
+app.include_router(practice.router)
+app.include_router(practice.course_router)
+app.include_router(uploads.practice_router)  # POST /api/uploads/practice 须先于下方静态挂载注册
 
 # 上传文件静态服务：backend/uploads 挂到 /api/uploads（在 /api 命名空间内，生产环境走既有转发，不用改 nginx）
 UPLOAD_ROOT = Path(__file__).resolve().parent.parent / "uploads"

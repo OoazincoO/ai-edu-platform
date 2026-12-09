@@ -117,6 +117,33 @@ export const teachingApi = {
   getAssessment: (courseId) => http.get(`/teaching/courses/${courseId}/assessment`, { silent: true })
 }
 
+// 实训课接口：项目列表与管理、选项目、四阶段提交与 AI 检测（检测走 AI 超时）、老师查看与评分
+export const practiceApi = {
+  listProjects: (courseId) => http.get(`/courses/${courseId}/practice/projects`),
+  createProject: (courseId, data) => http.post(`/courses/${courseId}/practice/projects`, data),
+  updateProject: (pid, data) => http.put(`/practice/projects/${pid}`, data),
+  removeProject: (pid) => http.delete(`/practice/projects/${pid}`),
+  selectProject: (pid) => http.post(`/practice/projects/${pid}/select`),
+  myRecord: (courseId) => http.get(`/practice/my/${courseId}`),
+  submitDesign: (rid, design_text) => http.post(`/practice/records/${rid}/design`, { design_text }),
+  reviewDesign: (rid) => http.post(`/practice/records/${rid}/design/review`, {}, { timeout: AI_TIMEOUT }),
+  confirmDesign: (rid) => http.post(`/practice/records/${rid}/design/confirm`),
+  submitImplement: (rid, data) => http.post(`/practice/records/${rid}/implement`, data),
+  reviewImplement: (rid) => http.post(`/practice/records/${rid}/implement/review`, {}, { timeout: AI_TIMEOUT }),
+  confirmImplement: (rid) => http.post(`/practice/records/${rid}/implement/confirm`),
+  submitFinal: (rid, data) => http.post(`/practice/records/${rid}/final`, data),
+  courseRecords: (courseId) => http.get(`/practice/courses/${courseId}/records`),
+  scoreRecord: (rid, data) => http.post(`/practice/records/${rid}/score`, data)
+}
+
+// 课程兑换码接口：老师生成/查看/停用当前码与兑换名单；学生凭码兑换报名
+export const redeemApi = {
+  generate: (courseId, data) => http.post(`/courses/${courseId}/redeem-code`, data),
+  current: (courseId) => http.get(`/courses/${courseId}/redeem-code`),
+  disable: (courseId) => http.post(`/courses/${courseId}/redeem-code/disable`),
+  redeem: (code) => http.post('/courses/redeem', { code })
+}
+
 export const adminApi = {
   listTeachers: () => http.get('/admin/teachers'),
   createTeacher: (data) => http.post('/admin/teachers', data),

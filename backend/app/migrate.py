@@ -26,6 +26,10 @@ _ADDS = [
     ("edu_job", "external_id", "VARCHAR(64)", None),  # 外部岗位标识（同步去重）
     ("edu_job", "external_url", "VARCHAR(500)", None),  # 外部岗位原文链接
     ("edu_job", "synced_at", "DATETIME", None),  # 最近同步时间
+    ("edu_course", "kind", "VARCHAR(20) NOT NULL DEFAULT 'normal'", None),  # 课程类型 normal/practice（实训课）
+    # 报名方式 open/paid/redeem（课程兑换码）：回填按存量 is_free 推导，免费→open、付费→paid
+    ("edu_course", "enroll_mode", "VARCHAR(20) NOT NULL DEFAULT 'open'",
+     "UPDATE edu_course SET enroll_mode = CASE WHEN is_free THEN 'open' ELSE 'paid' END"),
 ]
 
 

@@ -9,9 +9,11 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
-from ..security import require_roles
+from ..security import get_current_user, require_roles
 
 router = APIRouter(prefix="/api/upload", tags=["上传"])
+# 实训文件上传走 /api/uploads 前缀（与静态文件服务同命名空间，POST 路由先于挂载匹配）
+practice_router = APIRouter(prefix="/api/uploads", tags=["上传"])
 
 # 上传根目录：backend/uploads（本文件位于 backend/app/routers/，向上三级到 backend/）
 UPLOAD_ROOT = Path(__file__).resolve().parents[2] / "uploads"
@@ -38,3 +40,33 @@ async def upload_cover(file: UploadFile = File(...), _user=Depends(manager_only)
     name = f"{uuid.uuid4().hex}{ext}"
     (COVER_DIR / name).write_bytes(data)
     return {"url": f"/api/uploads/covers/{name}"}
+
+
+# ---------------- 实训课文件上传（电路三件套 / 作品文件） ----------------
+PRACTICE_DIR = UPLOAD_ROOT / "practice"
+# 预览图、EDA 源文件、网表与报告/代码类文件；.kicad_sch 是 KiCad 原理图后缀
+PRACTICE_EXT = {".png", ".jpg", ".jpeg", ".pdf", ".zip", ".json", ".txt",
+                ".net", ".sch", ".kicad_sch", ".csv", ".xlsx", ".c", ".h"}
+PRACTICE_MAX_BYTES = 20 * 1024 * 1024
+
+
+@practice_router.post("/practice")
+async def upload_practice(file: UploadFile = File(...), _user=Depends(get_current_user)):
+    """实训文件上传：登录用户可用（学生交三件套/作品、老师传资料共用）。
+
+    落盘 backend/uploads/practice/，返回 /api/uploads/practice/<随机名> 地址，
+    由既有静态服务对外提供。只校验扩展名与大小，不做内容审查（课程项目口径）。
+    """
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in PRACTICE_EXT:
+        raise HTTPException(400, "不支持的文件类型，允许：图片 / pdf / zip / json / txt / "
+                                 "net / sch / kicad_sch / csv / xlsx / c / h")
+    data = await file.read()
+    if not data:
+        raise HTTPException(400, "文件为空")
+    if len(data) > PRACTICE_MAX_BYTES:
+        raise HTTPException(400, "文件不能超过 20MB")
+    PRACTICE_DIR.mkdir(parents=True, exist_ok=True)
+    name = f"{uuid.uuid4().hex}{ext}"
+    (PRACTICE_DIR / name).write_bytes(data)
+    return {"url": f"/api/uploads/practice/{name}"}

@@ -85,6 +85,10 @@ class Course(Base):
     level = Column(String(20), default="入门")  # 入门/进阶/高级
     is_free = Column(Boolean, default=True)  # 是否免费课程
     price = Column(Float, default=0)  # 价格（元），免费课程为 0
+    kind = Column(String(20), nullable=False, default="normal")  # 课程类型：normal 普通课程 / practice 实训课（四阶段项目制流程）
+    # 报名方式：open 不收费（免费开放）/ paid 收费 / redeem 课程兑换（凭兑换码报名）；
+    # 与 is_free/price 由接口层保持一致：open→is_free=True,price=0；paid→is_free=False,price>0；redeem→is_free=False,price=0
+    enroll_mode = Column(String(20), nullable=False, default="open")
     cover_url = Column(String(255))  # 封面图片地址
     intro = Column(Text)  # 课程简介
     teacher_id = Column(Integer, ForeignKey("edu_teacher.id"), nullable=False)  # 授课讲师，必填
@@ -426,6 +430,93 @@ class ExamAttempt(Base):
     answers = Column(Text)  # 作答 JSON：{question_id: [下标...]}
     score = Column(Integer, default=0)  # 总得分（自动判分）
     submitted_at = Column(DateTime, default=now)  # 交卷时间
+
+
+class PracticeProject(Base):
+    """实训项目（实训课模块）：任课老师在自己名下实训课内预置的项目选项，
+    学生只能从中选一个进入四阶段流程，不能自创（用户拍板决策 1）。"""
+    __tablename__ = "edu_practice_project"
+    id = Column(Integer, primary_key=True)  # 主键
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=False, index=True)  # 所属实训课
+    title = Column(String(200), nullable=False)  # 项目名称（可含等级后缀）
+    level = Column(String(10))  # 难度等级：A级/B级/C级
+    source_type = Column(String(50))  # 项目来源类型：工程/产业、社会问题、科研任务、其他等
+    year = Column(Integer)  # 引入/更新年份
+    description = Column(Text)  # 拟解决的核心复杂问题（项目说明）
+    deliverables = Column(String(255))  # 学生产出成果形式（设计方案、硬件电路图、程序、报告、作品等）
+    sort = Column(Integer, default=1)  # 展示排序
+    created_at = Column(DateTime, default=now)  # 创建时间
+
+
+class PracticeRecord(Base):
+    """学生实训记录（实训课模块）：一名学生在一门实训课只有一条，承载四阶段状态机。
+
+    stage 流转：design（设计方案）→ implement（电路与程序）→ final（提交作品）
+    → done（已完成）。AI 检测只给增修意见、永不拦截（决策 2）：每阶段由学生
+    本人点「确认无误」才推进 stage，确认时间落 design_confirmed_at /
+    impl_confirmed_at；全部提交与每次 AI 评审都追加进 history 留痕。
+    学习进度按阶段折算写回 LearnRecord.progress（决策 3）。
+    """
+    __tablename__ = "edu_practice_record"
+    __table_args__ = (UniqueConstraint("student_id", "course_id",
+                                       name="uq_practice_student_course"),)
+    id = Column(Integer, primary_key=True)  # 主键
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=False, index=True)  # 所属实训课
+    student_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False, index=True)  # 学生账号
+    project_id = Column(Integer, ForeignKey("edu_practice_project.id"), nullable=True)  # 选定的项目
+    stage = Column(String(20), nullable=False, default="design")  # design/implement/final/done
+    design_text = Column(Text)  # 设计方案正文
+    design_feedback = Column(Text)  # 最近一次方案 AI 检测意见（JSON 文本）
+    design_source = Column(String(20))  # 方案检测来源：llm / rule-mock
+    design_confirmed_at = Column(DateTime, nullable=True)  # 学生确认方案无误的时间
+    circuit_preview_url = Column(String(500))  # 电路三件套①：预览图（png/jpg/pdf）
+    circuit_source_url = Column(String(500))  # 电路三件套②：EDA 源文件
+    circuit_netlist_url = Column(String(500))  # 电路三件套③：网表文件（AI 解析检测的对象）
+    circuit_desc = Column(Text)  # 电路说明文字
+    code_text = Column(Text)  # 软件程序（C 语言）正文
+    impl_feedback = Column(Text)  # 最近一次实现阶段检测意见（JSON 文本）
+    impl_source = Column(String(20))  # 实现检测来源：llm / rule-mock
+    impl_confirmed_at = Column(DateTime, nullable=True)  # 学生确认实现无误的时间
+    final_files = Column(Text)  # 作品文件 URL 列表（JSON 文本）
+    final_note = Column(Text)  # 作品说明
+    teacher_score = Column(Integer, nullable=True)  # 教师对最终作品的评分（0-100），评分后才有值
+    teacher_comment = Column(Text)  # 教师评语
+    history = Column(Text)  # 全程留痕（JSON 数组文本）：每次提交/评审/确认/评分追加一条
+    created_at = Column(DateTime, default=now)  # 选项目（建记录）时间
+    updated_at = Column(DateTime, default=now, onupdate=now)  # 最近更新时间
+    project = relationship("PracticeProject")  # 选定项目对象
+    student = relationship("User")  # 学生对象
+
+
+class CourseRedeemCode(Base):
+    """课程兑换码（班级邀请码模式）：一门 redeem 课程同一时刻只有一个有效码。
+
+    老师生成新码时旧的 active 码立即置 replaced；老师也可手动停用
+    （disabled）。有效期内任意学生凭码兑换报名，不限人数（决策：单码+时效）。
+    """
+    __tablename__ = "edu_course_redeem_code"
+    id = Column(Integer, primary_key=True)  # 主键
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=False, index=True)  # 所属课程
+    code = Column(String(20), unique=True, nullable=False, index=True)  # 兑换码（10 位大写字母+数字），全局唯一
+    status = Column(String(20), nullable=False, default="active")  # active 有效 / disabled 已停用 / replaced 已被新码替代
+    expires_at = Column(DateTime, nullable=True)  # 到期时间，空表示不限期
+    created_by = Column(Integer, ForeignKey("edu_user.id"), nullable=True)  # 生成者账号（任课老师/admin）
+    created_at = Column(DateTime, default=now)  # 生成时间
+    updated_at = Column(DateTime, default=now, onupdate=now)  # 最近状态变更时间
+
+
+class CourseRedemption(Base):
+    """兑换记录：每次凭码成功报名落一条，老师端据此看「本码被哪些学生在
+    什么时间兑换」的名单。订单侧另有 0 元已支付订单（order_id 关联）。"""
+    __tablename__ = "edu_course_redemption"
+    id = Column(Integer, primary_key=True)  # 主键
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=False, index=True)  # 兑换的课程
+    code_id = Column(Integer, ForeignKey("edu_course_redeem_code.id"), nullable=True)  # 所用兑换码行
+    code = Column(String(20))  # 所用兑换码快照（码行状态后续会变，名单展示以快照为准）
+    user_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 兑换学生
+    order_id = Column(Integer, ForeignKey("edu_course_order.id"), nullable=True)  # 同步生成的 0 元订单
+    created_at = Column(DateTime, default=now)  # 兑换时间
+    user = relationship("User")  # 兑换学生对象
 
 
 class CourseAssessment(Base):

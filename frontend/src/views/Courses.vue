@@ -70,7 +70,9 @@
           <el-tag size="small">{{ c.category }}</el-tag>
           <el-tag size="small" type="info">{{ c.tech_system || '-' }}</el-tag>
           <el-tag size="small" type="warning">{{ c.level || '-' }}</el-tag>
-          <el-tag size="small" :type="c.is_free ? 'success' : 'danger'">{{ c.is_free ? '免费' : '¥' + c.price }}</el-tag>
+          <el-tag v-if="c.kind === 'practice'" size="small" type="primary">实训课</el-tag>
+          <el-tag v-if="c.enroll_mode === 'redeem'" size="small" type="warning">兑换码课程</el-tag>
+          <el-tag v-else size="small" :type="c.is_free ? 'success' : 'danger'">{{ c.is_free ? '免费' : '¥' + c.price }}</el-tag>
         </div>
         <p class="meta">讲师：{{ c.teacher_name || '-' }} · {{ c.learner_count }} 人在学</p>
         <el-rate :model-value="c.rating" disabled allow-half show-score :score-template="String(c.rating || 0)" />

@@ -170,6 +170,9 @@ class CourseIn(BaseModel):
     tech_system: Optional[str] = None
     direction: Optional[str] = None
     level: str = Field(default="入门", pattern="^(入门|进阶|高级)$")
+    kind: str = Field(default="normal", pattern="^(normal|practice)$")  # 课程类型：普通课程/实训课
+    # 报名方式三选一：open 不收费 / paid 收费 / redeem 课程兑换；不传时按 is_free 推导（兼容旧前端）
+    enroll_mode: Optional[str] = Field(default=None, pattern="^(open|paid|redeem)$")
     is_free: bool = True
     price: float = Field(default=0, ge=0)
     cover_url: Optional[str] = None
@@ -190,6 +193,8 @@ class CourseOut(BaseModel):
     tech_system: Optional[str] = None
     direction: Optional[str] = None
     level: Optional[str] = None
+    kind: str = "normal"
+    enroll_mode: str = "open"
     is_free: bool
     price: float
     cover_url: Optional[str] = None
@@ -516,3 +521,54 @@ class ExamIn(BaseModel):
 class ExamSubmitIn(BaseModel):
     """交卷请求：answers 为 {question_id: [选项下标...]}。"""
     answers: dict[str, list[int]] = {}
+
+
+# ================= 实训课模块（practice） =================
+
+class PracticeProjectIn(BaseModel):
+    """实训项目新建/编辑请求（仅任课老师/admin）：项目名称必填，其余为项目卡片展示字段。"""
+    title: str = Field(min_length=1, max_length=200)
+    level: Optional[str] = None
+    source_type: Optional[str] = None
+    year: Optional[int] = None
+    description: Optional[str] = None
+    deliverables: Optional[str] = None
+    sort: int = 1
+
+
+class PracticeDesignIn(BaseModel):
+    """设计方案提交请求：方案正文文本。"""
+    design_text: str = Field(min_length=1, max_length=20000)
+
+
+class PracticeImplementIn(BaseModel):
+    """实现阶段提交请求：电路三件套地址 + 电路说明 + C 代码正文。"""
+    circuit_preview_url: str = Field(min_length=1, max_length=500)
+    circuit_source_url: str = Field(min_length=1, max_length=500)
+    circuit_netlist_url: str = Field(min_length=1, max_length=500)
+    circuit_desc: Optional[str] = Field(default=None, max_length=5000)
+    code_text: str = Field(min_length=1, max_length=20000)
+
+
+class PracticeFinalIn(BaseModel):
+    """作品提交请求：作品文件地址列表（至少一个）+ 作品说明。"""
+    files: List[str] = Field(min_length=1)
+    note: Optional[str] = Field(default=None, max_length=5000)
+
+
+class PracticeScoreIn(BaseModel):
+    """教师评分请求：最终作品得分（0-100）与评语。"""
+    score: int = Field(ge=0, le=100)
+    comment: Optional[str] = None
+
+
+# ================= 课程兑换码（redeem） =================
+
+class RedeemCodeGenerateIn(BaseModel):
+    """生成/重置兑换码请求：到期时间（ISO 格式），不传表示不限期。"""
+    expires_at: Optional[datetime] = None
+
+
+class RedeemIn(BaseModel):
+    """学生兑换请求：只凭兑换码找课报名（班级邀请码模式）。"""
+    code: str = Field(min_length=1, max_length=20)

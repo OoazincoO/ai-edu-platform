@@ -11,16 +11,17 @@
             <el-table-column prop="category" label="类别" width="80" />
             <el-table-column prop="teacher_name" label="讲师" width="100" />
             <el-table-column label="费用" width="90">
-              <template #default="{ row }">{{ row.is_free ? '免费' : '¥' + row.price }}</template>
+              <template #default="{ row }">{{ row.enroll_mode === 'redeem' ? '兑换码' : row.is_free ? '免费' : '¥' + row.price }}</template>
             </el-table-column>
             <el-table-column prop="learner_count" label="在学" width="70" />
             <el-table-column label="状态" width="80">
               <template #default="{ row }"><el-tag :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '上架' : '下架' }}</el-tag></template>
             </el-table-column>
-            <el-table-column label="操作" width="300">
+            <el-table-column label="操作" width="360">
               <template #default="{ row }">
                 <el-button size="small" @click="openCourse(row)">编辑</el-button>
                 <el-button size="small" @click="openLearners(row)">学员</el-button>
+                <el-button v-if="row.enroll_mode === 'redeem'" size="small" type="primary" plain @click="openRedeem(row)">兑换码</el-button>
                 <el-button size="small" :type="row.status === 1 ? 'warning' : 'success'" @click="shelfCourse(row)">
                   {{ row.status === 1 ? '下架' : '上架' }}
                 </el-button>
@@ -164,9 +165,20 @@
             <el-option v-for="t in teachers" :key="t.id" :label="t.name" :value="t.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="免费">
-          <el-switch v-model="courseForm.is_free" />
-          <el-input-number v-if="!courseForm.is_free" v-model="courseForm.price" :min="0" :precision="2" style="margin-left:12px" />
+        <el-form-item label="课程类型">
+          <el-select v-model="courseForm.kind">
+            <el-option label="普通课程" value="normal" />
+            <el-option label="实训课" value="practice" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="收费方式">
+          <el-radio-group v-model="courseForm.enroll_mode">
+            <el-radio-button value="open">不收费</el-radio-button>
+            <el-radio-button value="paid">收费</el-radio-button>
+            <el-radio-button value="redeem">课程兑换</el-radio-button>
+          </el-radio-group>
+          <el-input-number v-if="courseForm.enroll_mode === 'paid'" v-model="courseForm.price" :min="0.01" :precision="2" style="margin-left:12px" />
+          <span v-if="courseForm.enroll_mode === 'redeem'" class="meta-inline">学生凭老师生成的兑换码报名（保存后在课程列表点「兑换码」管理）</span>
         </el-form-item>
         <el-form-item label="简介"><el-input v-model="courseForm.intro" type="textarea" :rows="3" /></el-form-item>
         <el-form-item label="封面图">
@@ -205,6 +217,30 @@
         <el-button @click="courseVisible = false">取消</el-button>
         <el-button type="primary" :loading="courseSaving" @click="saveCourse">保存</el-button>
       </template>
+    </el-dialog>
+
+    <!-- 兑换码管理弹窗（单码+时效）：当前码大字展示、生成/重置、停用、兑换名单 -->
+    <el-dialog v-model="redeemVisible" :title="`兑换码管理 · ${redeemCourse?.title || ''}`" width="min(620px, 94vw)">
+      <template v-if="redeemCurrent">
+        <div class="redeem-code-big">{{ redeemCurrent.code }}</div>
+        <p class="meta center">状态：{{ redeemCurrent.status === 'active' ? '有效' : redeemCurrent.status }} ·
+          到期：{{ redeemCurrent.expires_at ? fmtTime(redeemCurrent.expires_at) : '不限期' }} ·
+          已兑换 {{ redeemList.length }} 人</p>
+      </template>
+      <el-empty v-else description="尚未生成兑换码" :image-size="48" />
+      <div class="redeem-actions">
+        <el-date-picker v-model="redeemExpires" type="datetime" placeholder="选择到期时间（可空=不限期）" value-format="YYYY-MM-DDTHH:mm:ss" style="flex:1" />
+        <el-button type="primary" :loading="redeemBusy" @click="generateRedeem">{{ redeemCurrent ? '重置兑换码' : '生成兑换码' }}</el-button>
+        <el-button v-if="redeemCurrent" type="warning" plain :loading="redeemBusy" @click="disableRedeem">停用</el-button>
+      </div>
+      <p class="meta">重置后旧码立即作废；有效期内任意学生凭此码在课程详情页兑换报名，不限人数。</p>
+      <el-table v-if="redeemList.length" :data="redeemList" stripe style="width:100%;margin-top:10px">
+        <el-table-column prop="student_name" label="学生" min-width="120" />
+        <el-table-column prop="username" label="账号" min-width="120" />
+        <el-table-column label="兑换时间" min-width="160">
+          <template #default="{ row }">{{ fmtTime(row.redeemed_at) }}</template>
+        </el-table-column>
+      </el-table>
     </el-dialog>
 
     <!-- 学员名单弹窗（审计#19） -->
@@ -275,7 +311,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { adminApi, courseApi, jobApi } from '../api'
+import { adminApi, courseApi, jobApi, redeemApi } from '../api'
 import { useAuthStore } from '../store/auth'
 
 // 登录状态仓库，用于按管理员/教师角色控制页签与按钮可见范围
@@ -345,7 +381,7 @@ async function loadUsers() {
 // ---- 课程 ----
 // 课程编辑弹窗显隐与课程表单（id 为空表示新建，chapters 为章节编辑列表）
 const courseVisible = ref(false)
-const courseForm = reactive({ id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', is_free: true, price: 0, intro: '', cover_url: '', teacher_id: null, chapters: [] })
+const courseForm = reactive({ id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', kind: 'normal', enroll_mode: 'open', is_free: true, price: 0, intro: '', cover_url: '', teacher_id: null, chapters: [] })
 
 // 封面上传请求头：el-upload 走自己的请求通道，不经 axios 拦截器，这里手动带上登录令牌
 const uploadHeaders = computed(() => ({ Authorization: `Bearer ${localStorage.getItem('edu_token') || ''}` }))
@@ -368,11 +404,11 @@ async function openCourse(row) {
   if (row) {
     const detail = await courseApi.detail(row.id)
     Object.assign(courseForm, {
-      id: row.id, title: row.title, category: row.category, tech_system: row.tech_system || '', direction: row.direction || '', level: row.level || '入门', is_free: row.is_free, price: row.price, intro: row.intro || '', cover_url: row.cover_url || '', teacher_id: row.teacher_id,
+      id: row.id, title: row.title, category: row.category, tech_system: row.tech_system || '', direction: row.direction || '', level: row.level || '入门', kind: row.kind || 'normal', enroll_mode: row.enroll_mode || (row.is_free ? 'open' : 'paid'), is_free: row.is_free, price: row.price, intro: row.intro || '', cover_url: row.cover_url || '', teacher_id: row.teacher_id,
       chapters: (detail.chapters || []).map((ch) => ({ id: ch.id, title: ch.title, sort: ch.sort, duration_minutes: ch.duration_minutes, video_url: ch.video_url || '', doc_url: ch.doc_url || '' }))
     })
   } else {
-    Object.assign(courseForm, { id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', is_free: true, price: 0, intro: '', cover_url: '', teacher_id: auth.isTeacher && myTeacherId.value ? myTeacherId.value : (teachers.value[0]?.id || null), chapters: [{ title: '', sort: 1, duration_minutes: 0, video_url: '', doc_url: '' }] })
+    Object.assign(courseForm, { id: null, title: '', category: '理论', tech_system: '', direction: '', level: '入门', kind: 'normal', enroll_mode: 'open', is_free: true, price: 0, intro: '', cover_url: '', teacher_id: auth.isTeacher && myTeacherId.value ? myTeacherId.value : (teachers.value[0]?.id || null), chapters: [{ title: '', sort: 1, duration_minutes: 0, video_url: '', doc_url: '' }] })
   }
   courseVisible.value = true
 }
@@ -395,7 +431,7 @@ async function saveCourse() {
   if (!courseForm.title || !courseForm.teacher_id) return ElMessage.warning('标题和讲师必填')
   courseSaving.value = true
   try {
-    const payload = { ...courseForm, chapters: courseForm.chapters.filter((c) => c.title).map((c, i) => ({ ...c, sort: i + 1, video_url: c.video_url || null, doc_url: c.doc_url || null })) }
+    const payload = { ...courseForm, is_free: courseForm.enroll_mode === 'open', price: courseForm.enroll_mode === 'paid' ? courseForm.price : 0, chapters: courseForm.chapters.filter((c) => c.title).map((c, i) => ({ ...c, sort: i + 1, video_url: c.video_url || null, doc_url: c.doc_url || null })) }
     delete payload.id
     try {
       if (courseForm.id) await courseApi.update(courseForm.id, payload)
@@ -415,6 +451,45 @@ async function saveCourse() {
   } finally {
     courseSaving.value = false
   }
+}
+
+// ---- 兑换码管理（单码+时效） ----
+const redeemVisible = ref(false)
+const redeemCourse = ref(null)
+const redeemCurrent = ref(null)
+const redeemList = ref([])
+const redeemExpires = ref(null)
+const redeemBusy = ref(false)
+async function openRedeem(row) {
+  redeemCourse.value = row
+  redeemExpires.value = null
+  await refreshRedeem()
+  redeemVisible.value = true
+}
+async function refreshRedeem() {
+  const res = await redeemApi.current(redeemCourse.value.id)
+  redeemCurrent.value = res.current
+  redeemList.value = res.redemptions || []
+}
+async function generateRedeem() {
+  if (redeemCurrent.value) {
+    await ElMessageBox.confirm('生成新码会立即作废当前兑换码，确认重置？', '重置兑换码', { type: 'warning' })
+  }
+  redeemBusy.value = true
+  try {
+    await redeemApi.generate(redeemCourse.value.id, { expires_at: redeemExpires.value || null })
+    await refreshRedeem()
+    ElMessage.success('兑换码已生成')
+  } finally { redeemBusy.value = false }
+}
+async function disableRedeem() {
+  await ElMessageBox.confirm('停用后学生无法再凭此码兑换（已报名的不受影响），确认停用？', '停用兑换码', { type: 'warning' })
+  redeemBusy.value = true
+  try {
+    await redeemApi.disable(redeemCourse.value.id)
+    await refreshRedeem()
+    ElMessage.success('已停用')
+  } finally { redeemBusy.value = false }
 }
 
 // 切换课程上下架状态（上架 1 / 下架 0），成功后刷新列表
@@ -614,4 +689,10 @@ onMounted(() => {
 .cover-preview { width: 200px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid #e3e3e6; }
 .cover-actions { display: flex; gap: 10px; align-items: center; }
 .ch-row .el-input { flex: 1; }
+
+.meta { color: var(--el-text-color-secondary); font-size: 13px; }
+.redeem-code-big { font-size: 40px; font-weight: 700; letter-spacing: 6px; text-align: center; font-family: Consolas, Menlo, monospace; padding: 10px 0 4px; }
+.center { text-align: center; }
+.redeem-actions { display: flex; gap: 10px; align-items: center; margin: 16px 0 8px; }
+.meta-inline { margin-left: 12px; color: var(--el-text-color-secondary); font-size: 13px; }
 </style>

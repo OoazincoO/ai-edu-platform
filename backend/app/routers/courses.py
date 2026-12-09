@@ -60,6 +60,24 @@ def my_teacher_profile(db: Session, user: User) -> Optional[Teacher]:
     return db.query(Teacher).filter(Teacher.user_id == user.id).first()
 
 
+def normalize_enroll(body: CourseIn):
+    """报名方式一致性（建课/改课共用）：按 enroll_mode 归一 is_free/price。
+
+    open 不收费 → is_free=True, price=0；redeem 课程兑换 → is_free=False,
+    price=0（凭码报名，不走支付）；paid 收费 → is_free=False, price 取表单
+    价格且必须 >0。enroll_mode 未传时按 is_free 推导，兼容旧调用方。
+    返回 (enroll_mode, is_free, price)。
+    """
+    mode = body.enroll_mode or ("open" if body.is_free else "paid")
+    if mode == "open":
+        return mode, True, 0.0
+    if mode == "redeem":
+        return mode, False, 0.0
+    if not body.price or body.price <= 0:
+        raise HTTPException(status_code=400, detail="收费课程的价格必须大于 0")
+    return mode, False, float(body.price)
+
+
 def assert_course_owner(db: Session, user: User, course: Course):
     """教师归属校验：teacher 只能操作自己名下课程，非本人课程 403（审计#20）。
 
@@ -314,10 +332,12 @@ def create_course(body: CourseIn, db: Session = Depends(get_db),
             raise HTTPException(status_code=403, detail="教师账号未绑定讲师档案")
         if body.teacher_id != profile.id:
             raise HTTPException(status_code=403, detail="教师只能为自己名下建课")
+    enroll_mode, is_free, price = normalize_enroll(body)
     c = Course(
         title=body.title, category=body.category, tech_system=body.tech_system,
-        direction=body.direction, level=body.level, is_free=body.is_free,
-        price=0 if body.is_free else body.price, cover_url=body.cover_url,
+        direction=body.direction, level=body.level, kind=body.kind,
+        enroll_mode=enroll_mode, is_free=is_free, price=price,
+        cover_url=body.cover_url,
         intro=body.intro, teacher_id=body.teacher_id,
     )
     db.add(c)
@@ -357,9 +377,9 @@ def update_course(course_id: int, body: CourseIn, db: Session = Depends(get_db),
     if not db.get(Teacher, body.teacher_id):
         raise HTTPException(status_code=400, detail="讲师不存在")
     for f in ("title", "category", "tech_system", "direction", "level",
-              "is_free", "cover_url", "intro", "teacher_id"):
+              "kind", "cover_url", "intro", "teacher_id"):
         setattr(c, f, getattr(body, f))
-    c.price = 0 if body.is_free else body.price
+    c.enroll_mode, c.is_free, c.price = normalize_enroll(body)
     if "chapters" in body.model_fields_set:
         old_chapters = list(c.chapters)
         # 缩减保护：先于任何写操作判断，拒绝时整单不落库
@@ -487,6 +507,9 @@ def start_learning(course_id: int, user: User = Depends(get_current_user),
         LearnRecord.user_id == user.id, LearnRecord.course_id == course_id).first()
     if rec:
         return {"type": "learning", "learn_record": LearnRecordOut.model_validate(rec)}
+    if c.enroll_mode == "redeem":
+        raise HTTPException(status_code=400,
+                            detail="该课程为兑换码课程，请在课程详情页输入老师提供的兑换码报名")
     if c.is_free:
         rec = LearnRecord(user_id=user.id, course_id=course_id)
         c.learner_count += 1
