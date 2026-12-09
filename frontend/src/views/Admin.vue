@@ -320,6 +320,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { adminApi, courseApi, jobApi, practiceApi, redeemApi } from '../api'
 import PracticeRecordDetail from '../components/PracticeRecordDetail.vue'
@@ -327,6 +328,7 @@ import { useAuthStore } from '../store/auth'
 
 // 登录状态仓库，用于按管理员/教师角色控制页签与按钮可见范围
 const auth = useAuthStore()
+const route = useRoute()
 // 当前激活的管理页签，默认课程管理
 const tab = ref('courses')
 // 各管理列表数据：课程、讲师、职位、职位申请、订单、用户
@@ -700,14 +702,20 @@ async function resetPwd(row) {
 }
 
 // 页面挂载时加载课程、讲师、职位；申请审核教师也能看（限本人职位）；订单、用户仅管理员加载
-onMounted(() => {
-  loadCourses()
+onMounted(async () => {
   loadTeachers()
   loadJobs()
   if (auth.canManage) loadApplications()
   if (auth.isAdmin) {
     loadOrders()
     loadUsers()
+  }
+  await loadCourses()
+  // 教学待办的学情预警跳入（/admin?learners_course=课程id）：课程加载完后直接打开该课学员名单
+  const want = Number(route.query.learners_course)
+  if (want > 0) {
+    const row = courses.value.find((c) => c.id === want)
+    if (row) openLearners(row)
   }
 })
 </script>

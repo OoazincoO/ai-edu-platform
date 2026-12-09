@@ -59,6 +59,13 @@
         </el-row>
       </el-card>
 
+      <!-- 教师工具区：本课讲师/admin 可见，广播通知发给本课全体在学学生 -->
+      <el-card v-if="canBroadcast" class="block">
+        <h3>教师工具</h3>
+        <p class="meta">向本课全体在学学生发送站内通知，学生点击通知即可回到本课。</p>
+        <el-button type="primary" plain @click="openBroadcast">广播通知</el-button>
+      </el-card>
+
       <el-card v-if="course.kind === 'practice' && (learnRecord || hasTeachAccess)" class="block practice-entry">
         <h3>实训流程</h3>
         <p class="meta">本课是实训课：选项目 → 设计方案 → 电路与程序 → 提交作品，四阶段推进，进度按阶段计算。</p>
@@ -145,8 +152,6 @@
         <p v-if="learnRecord" class="meta" style="margin-top:8px">进度按已学完的章节数自动计算（当前 {{ Math.round(learnRecord.progress) }}%），学完一章点一次「学完本章」即可。</p>
       </el-card>
 
-      <AiCompanion ref="companionRef" :course-id="id" :course-title="course.title || ''" />
-
       <el-card class="block">
         <h3>学员评论</h3>
         <div v-if="auth.isLoggedIn && learnRecord" class="comment-form">
@@ -178,6 +183,29 @@
       </el-card>
     </template>
 
+    <!-- 课程广播弹窗：写标题/正文发送给本课全体学生，下方是本课广播记录 -->
+    <el-dialog v-model="broadcastVisible" title="广播通知" width="min(560px, 94vw)">
+      <el-form label-width="52px">
+        <el-form-item label="标题"><el-input v-model="broadcastForm.title" maxlength="150" placeholder="如：本周提醒" /></el-form-item>
+        <el-form-item label="内容"><el-input v-model="broadcastForm.content" type="textarea" :rows="4" maxlength="5000" placeholder="要通知学生的事项" /></el-form-item>
+      </el-form>
+      <div class="bc-history">
+        <h4 class="bc-h">本课广播记录</h4>
+        <el-empty v-if="broadcasts.length === 0" description="还没有发过广播" :image-size="48" />
+        <div v-for="b in broadcasts" :key="b.id" class="bc-item">
+          <div class="bc-line">
+            <b>{{ b.title }}</b>
+            <span class="meta">{{ fmtTime(b.created_at) }} · 接收 {{ b.recipient_count }} 人 · 已读 {{ b.read_count }} 人</span>
+          </div>
+          <p class="bc-content">{{ b.content }}</p>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="broadcastVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="broadcastSending" @click="sendBroadcast">发送给全体学生</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 模拟支付弹窗 -->
     <el-dialog v-model="payVisible" title="模拟支付" width="min(420px, 92vw)">
       <p>课程：{{ course?.title }}</p>
@@ -200,7 +228,7 @@ import { ArrowLeft } from '@element-plus/icons-vue'
 import { aiApi, courseApi, redeemApi, teachingApi } from '../api'
 import { useAuthStore } from '../store/auth'
 import { coverFor } from '../utils/covers'
-import AiCompanion from '../components/AiCompanion.vue'
+import { askCompanion as askGlobalCompanion } from '../utils/companionBus'
 
 // 当前路由、路由跳转与登录状态仓库
 const route = useRoute()
@@ -236,6 +264,50 @@ const hasTeachAccess = computed(() => {
   if (teacher.value && auth.user && teacher.value.user_id === auth.user.id) return true
   return !!learnRecord.value
 })
+
+// 广播权限：仅本课讲师本人或 admin（比 hasTeachAccess 更严，学生有学习记录也不行）
+const canBroadcast = computed(() => {
+  if (!auth.isLoggedIn) return false
+  if (auth.user?.role === 'admin') return true
+  return !!(teacher.value && auth.user && teacher.value.user_id === auth.user.id)
+})
+
+// ---- 课程广播 ----
+const broadcastVisible = ref(false)
+const broadcastSending = ref(false)
+const broadcastForm = reactive({ title: '', content: '' })
+const broadcasts = ref([])
+
+async function loadBroadcasts() {
+  try {
+    const res = await courseApi.broadcasts(id)
+    broadcasts.value = res.items || []
+  } catch (e) { /* 拉不到记录不阻塞发送表单 */ }
+}
+
+function openBroadcast() {
+  broadcastVisible.value = true
+  loadBroadcasts()
+}
+
+async function sendBroadcast() {
+  if (!broadcastForm.title.trim() || !broadcastForm.content.trim()) {
+    ElMessage.warning('标题和内容都要填写')
+    return
+  }
+  broadcastSending.value = true
+  try {
+    const res = await courseApi.broadcast(id, {
+      title: broadcastForm.title.trim(), content: broadcastForm.content.trim()
+    })
+    ElMessage.success(`已发送，${res.recipient_count} 名学生收到通知`)
+    broadcastForm.title = ''
+    broadcastForm.content = ''
+    await loadBroadcasts()
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.detail || '发送失败，请稍后重试')
+  } finally { broadcastSending.value = false }
+}
 
 // 本课作业与考试数量（跳转通道按钮文案；拉不到时只显示入口名）
 const teachCounts = ref(null)
@@ -274,8 +346,7 @@ async function loadTeachCounts() {
   } catch { /* 入口照常显示 */ }
 }
 
-// AI 伴学悬浮窗组件引用与同体系进阶推荐课程
-const companionRef = ref(null)
+// 同体系进阶推荐课程（小艾已全局挂载于布局层，本页不再持有其引用）
 const relatedCourse = ref(null)
 
 // ---- 学习进度拓扑图与进度推荐 ----
@@ -410,11 +481,11 @@ const recoList = computed(() => {
   ]
 })
 
-// 点「让小艾给建议」：打开伴学悬浮窗并替学生按当前进度问一句
+// 点「让小艾给建议」：经事件总线请全局小艾打开面板并按当前进度问一句
 function askCompanion() {
   const p = learnRecord.value ? Math.round(learnRecord.value.progress || 0) : 0
   const next = nextChapter.value
-  companionRef.value?.askWith(next
+  askGlobalCompanion(next
     ? `我正在学《${course.value?.title}》，进度 ${p}%，下一章是「${next.title}」，给我一个具体的学习建议`
     : `我已经学完《${course.value?.title}》，帮我规划一下复习和下一步学习`)
 }
@@ -595,4 +666,9 @@ onMounted(() => { load(); loadTeachCounts() })
 .ch-doc { margin-top: 12px; }
 .ch-doc-title { font-size: 13px; color: #6b7280; margin: 0 0 6px; }
 .ch-doc-frame { width: 100%; max-width: 880px; height: 520px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; display: block; }
+.bc-history { margin-top: 8px; }
+.bc-h { margin: 10px 0 6px; }
+.bc-item { border-top: 1px solid var(--el-border-color-lighter); padding: 8px 0; }
+.bc-line { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.bc-content { margin: 4px 0 0; color: var(--el-text-color-regular); font-size: 13px; white-space: pre-wrap; word-break: break-word; }
 </style>

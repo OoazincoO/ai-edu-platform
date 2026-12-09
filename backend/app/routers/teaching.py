@@ -16,7 +16,7 @@
 """
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -26,9 +26,10 @@ from ..database import get_db
 from ..models import (Assignment, AssignmentSubmission, ChapterCompletion,
                       Course, CourseAssessment, CourseChapter, CourseOrder,
                       Exam, ExamAttempt, ExamQuestion, LearnRecord,
-                      Notification, PracticeRecord, User)
+                      Notification, PracticeChangeRequest, PracticeRecord,
+                      TeacherTodoState, User)
 from ..schemas import (AssignmentIn, AssignmentSubmitIn, ExamIn, ExamSubmitIn,
-                       GradeIn, GradeSubmissionIn)
+                       GradeIn, GradeSubmissionIn, TodoStateIn)
 from ..security import get_current_user
 from .ai import _llm, grade as ai_grade_route
 from .courses import assert_course_owner, my_teacher_profile
@@ -607,6 +608,330 @@ def list_attempts(eid: int, user: User = Depends(get_current_user),
                       "score": att.score, "submitted_at": att.submitted_at})
     return {"total": len(items),
             "total_score": sum(q.score for q in e.questions), "items": items}
+
+
+# ---------------- 学生工作台：待办与错题本 ----------------
+
+@router.get("/my-todos", response_model=dict)
+def my_todos(user: User = Depends(get_current_user),
+             db: Session = Depends(get_db)):
+    """学生首页「今天的学习」：聚合本人参加课程内未提交的作业与未参加的考试。
+
+    仅学生可用。作业带 deadline；考试表本身没有截止时间字段，deadline 为
+    空、排在有截止时间的待办之后。overdue 按当前时间与作业 deadline 比较
+    得出（考试无 deadline，恒为 False）。
+    """
+    if user.role != "student":
+        raise HTTPException(status_code=403, detail="只有学生有学习待办")
+    ids = enrolled_course_ids(db, user)
+    if not ids:
+        return {"total": 0, "items": []}
+    now = datetime.now()
+    items = []
+    assignments = (db.query(Assignment)
+                   .filter(Assignment.course_id.in_(ids), Assignment.status == 1)
+                   .all())
+    submitted_aids = {s.assignment_id for s in db.query(AssignmentSubmission).filter(
+        AssignmentSubmission.user_id == user.id)}
+    for a in assignments:
+        if a.id in submitted_aids:
+            continue
+        course = db.get(Course, a.course_id)
+        items.append({
+            "type": "assignment", "id": a.id, "title": a.title,
+            "course_id": a.course_id,
+            "course_title": course.title if course else None,
+            "deadline": a.deadline,
+            "overdue": bool(a.deadline and a.deadline < now),
+        })
+    exams = (db.query(Exam)
+             .filter(Exam.course_id.in_(ids), Exam.status == 1)
+             .all())
+    attempted_eids = {t.exam_id for t in db.query(ExamAttempt).filter(
+        ExamAttempt.user_id == user.id)}
+    for e in exams:
+        if e.id in attempted_eids:
+            continue
+        course = db.get(Course, e.course_id)
+        items.append({
+            "type": "exam", "id": e.id, "title": e.title,
+            "course_id": e.course_id,
+            "course_title": course.title if course else None,
+            "deadline": None, "overdue": False,
+        })
+    # 按截止时间升序；无截止时间的排最后，同组保持查询原序
+    items.sort(key=lambda x: (x["deadline"] is None, x["deadline"] or datetime.min))
+    return {"total": len(items), "items": items}
+
+
+@router.get("/my-wrong-questions", response_model=dict)
+def my_wrong_questions(user: User = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    """学生错题本：从本人全部考试作答中聚合答错的题目。
+
+    ExamAttempt.answers 保存逐题作答 {question_id: [下标...]}，与题目现行
+    answer 按集合全等比对（与判分口径一致），不等即错题。题目表没有解析
+    字段，explanation 恒为 None，前端据此不展示解析区，不编造解析。
+    """
+    if user.role != "student":
+        raise HTTPException(status_code=403, detail="只有学生有错题本")
+    attempts = (db.query(ExamAttempt).filter(ExamAttempt.user_id == user.id)
+                .order_by(ExamAttempt.submitted_at.desc()).all())
+    items = []
+    for att in attempts:
+        exam = db.get(Exam, att.exam_id)
+        if not exam:
+            continue
+        course = db.get(Course, exam.course_id)
+        answers = json.loads(att.answers or "{}")
+        for q in exam.questions:
+            given = sorted(set(int(x) for x in answers.get(str(q.id), [])))
+            correct = json.loads(q.answer or "[]")
+            if given == correct:
+                continue
+            items.append({
+                "question_id": q.id, "qtype": q.qtype, "content": q.content,
+                "options": json.loads(q.options or "[]"),
+                "my_answer": given, "correct_answer": correct,
+                "score": q.score, "explanation": None,
+                "course_id": exam.course_id,
+                "course_title": course.title if course else None,
+                "exam_id": exam.id, "exam_title": exam.title,
+                "submitted_at": att.submitted_at,
+            })
+    return {"total": len(items), "items": items}
+
+
+# ---------------- 教师工作台：教学待办 ----------------
+
+TODO_TYPE_ORDER = {"change_request": 0, "grade": 1, "practice_grade": 2,
+                   "deadline": 3, "warning": 4}
+TODO_TYPES = ["change_request", "grade", "practice_grade", "deadline", "warning"]
+
+
+def _student_name(db: Session, user_id: int) -> str:
+    stu = db.get(User, user_id)
+    return (stu.nickname or stu.username) if stu else "学生"
+
+
+def _aggregate_teacher_todos(db: Session, user: User) -> list:
+    """实时聚合教师五类待办（不落库，状态过滤在调用方按 TeacherTodoState 做）。
+
+    数据范围：教师限自己名下课程，admin 不限（visible_course_ids 口径）。
+    考试表没有 deadline 字段，「临近截止」只收作业（与 my-todos 同一事实）。
+    每项带 sort_time 供统一排序，返回前由调用方剔除。
+    """
+    ids = visible_course_ids(db, user)  # None 表示不限（admin）
+    now = datetime.now()
+    items = []
+
+    def in_scope(course_id: int) -> bool:
+        return ids is None or course_id in ids
+
+    def course_title(course_id: int):
+        c = db.get(Course, course_id)
+        return c.title if c else None
+
+    # 1. 待审批更换申请（pending）
+    changes = (db.query(PracticeChangeRequest)
+               .filter(PracticeChangeRequest.status == "pending")
+               .order_by(PracticeChangeRequest.created_at).all())
+    for ch in changes:
+        rec = db.get(PracticeRecord, ch.record_id)
+        if not rec or not in_scope(rec.course_id):
+            continue
+        target = ch.to_project.title if ch.to_project else "目标项目"
+        items.append({
+            "todo_key": f"change_request:{ch.id}", "type": "change_request",
+            "title": "待审批：实训项目更换申请",
+            "detail": f"{_student_name(db, ch.student_id)} 申请更换为《{target}》"
+                      f"：{ch.reason}",
+            "course_id": rec.course_id, "course_title": course_title(rec.course_id),
+            "ref_id": ch.id, "created_at": ch.created_at, "deadline": None,
+            "jump": {"path": f"/practice/{rec.course_id}", "query": {}},
+            "sort_time": ch.created_at or datetime.min,
+        })
+
+    # 2. 待批改作业（提交已落、score 为空）
+    subs = (db.query(AssignmentSubmission)
+            .filter(AssignmentSubmission.score.is_(None))
+            .order_by(AssignmentSubmission.submitted_at).all())
+    for s in subs:
+        a = db.get(Assignment, s.assignment_id)
+        if not a or not in_scope(a.course_id):
+            continue
+        items.append({
+            "todo_key": f"grade:{s.id}", "type": "grade",
+            "title": f"待批改：{a.title}",
+            "detail": f"{_student_name(db, s.user_id)} 已提交"
+                      + ("（迟交）" if s.is_late else ""),
+            "course_id": a.course_id, "course_title": course_title(a.course_id),
+            "ref_id": s.id, "created_at": s.submitted_at, "deadline": a.deadline,
+            "jump": {"path": "/teaching",
+                     "query": {"course_id": a.course_id, "tab": "assign"}},
+            "sort_time": s.submitted_at or datetime.min,
+        })
+
+    # 3. 待评分实训（作品已提交、教师未评分）
+    recs = (db.query(PracticeRecord)
+            .filter(PracticeRecord.stage == "done",
+                    PracticeRecord.teacher_score.is_(None))
+            .order_by(PracticeRecord.updated_at).all())
+    for r in recs:
+        if not in_scope(r.course_id):
+            continue
+        proj = r.project.title if r.project else "实训项目"
+        items.append({
+            "todo_key": f"practice_grade:{r.id}", "type": "practice_grade",
+            "title": f"待评分：{proj}",
+            "detail": f"{_student_name(db, r.student_id)} 已提交作品，等待教师评分",
+            "course_id": r.course_id, "course_title": course_title(r.course_id),
+            "ref_id": r.id, "created_at": r.updated_at, "deadline": None,
+            "jump": {"path": f"/practice/{r.course_id}", "query": {}},
+            "sort_time": r.updated_at or datetime.min,
+        })
+
+    # 4. 临近截止（未来 72 小时内到期的已发布作业）
+    soon = (db.query(Assignment)
+            .filter(Assignment.status == 1, Assignment.deadline.isnot(None),
+                    Assignment.deadline > now,
+                    Assignment.deadline <= now + timedelta(hours=72))
+            .order_by(Assignment.deadline).all())
+    for a in soon:
+        if not in_scope(a.course_id):
+            continue
+        items.append({
+            "todo_key": f"deadline:assignment:{a.id}", "type": "deadline",
+            "title": f"临近截止：{a.title}",
+            "detail": f"截止时间 {a.deadline:%Y-%m-%d %H:%M}",
+            "course_id": a.course_id, "course_title": course_title(a.course_id),
+            "ref_id": a.id, "created_at": a.created_at, "deadline": a.deadline,
+            "jump": {"path": "/teaching",
+                     "query": {"course_id": a.course_id, "tab": "assign"}},
+            "sort_time": a.deadline,
+        })
+
+    # 5. 学情预警（按 课程×学生 聚合一条，命中规则拼接 detail）
+    records = db.query(LearnRecord).all()
+    records = [r for r in records if in_scope(r.course_id)]
+    if records:
+        done_pairs = {(c.user_id, c.course_id) for c in db.query(ChapterCompletion).all()}
+        overdue_by = {}
+        published = (db.query(Assignment)
+                     .filter(Assignment.status == 1, Assignment.deadline.isnot(None),
+                             Assignment.deadline < now).all())
+        submitted_pairs = {(s.user_id, s.assignment_id)
+                           for s in db.query(AssignmentSubmission).all()}
+        for a in published:
+            if not in_scope(a.course_id):
+                continue
+            for r in records:
+                if r.course_id == a.course_id and (r.user_id, a.id) not in submitted_pairs:
+                    overdue_by.setdefault((r.course_id, r.user_id), 0)
+                    overdue_by[(r.course_id, r.user_id)] += 1
+        failed_by = {}
+        for att in db.query(ExamAttempt).all():
+            exam = db.get(Exam, att.exam_id)
+            if not exam or not in_scope(exam.course_id):
+                continue
+            total = sum(q.score or 0 for q in exam.questions)
+            if total and att.score / total < 0.6:
+                failed_by.setdefault((exam.course_id, att.user_id), []).append(exam.title)
+        for r in records:
+            parts = []
+            if (r.user_id, r.course_id) not in done_pairs and (r.progress or 0) == 0:
+                parts.append("尚未开始学习（0 章节完成）")
+            n_over = overdue_by.get((r.course_id, r.user_id), 0)
+            if n_over:
+                parts.append(f"{n_over} 份作业已过截止仍未提交")
+            for t in failed_by.get((r.course_id, r.user_id), []):
+                parts.append(f"考试《{t}》未通过（得分率低于 60%）")
+            if not parts:
+                continue
+            items.append({
+                "todo_key": f"warning:{r.course_id}:{r.user_id}", "type": "warning",
+                "title": f"学情预警：{_student_name(db, r.user_id)}",
+                "detail": "；".join(parts),
+                "course_id": r.course_id, "course_title": course_title(r.course_id),
+                "ref_id": r.user_id, "created_at": r.created_at, "deadline": None,
+                "jump": {"path": "/admin",
+                         "query": {"learners_course": r.course_id}},
+                "sort_time": r.created_at or datetime.min,
+            })
+
+    items.sort(key=lambda x: (TODO_TYPE_ORDER[x["type"]], x["sort_time"]))
+    return items
+
+
+@router.get("/teacher-todos", response_model=dict)
+def teacher_todos(user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """教学待办：教师（admin 亦可）名下课程的待处理事项收件箱。
+
+    五类来源实时聚合（更换申请/待批改/待评分实训/临近截止/学情预警），
+    再按 TeacherTodoState 过滤：ignore 的长期隐藏，defer 未到期（24 小时）
+    的暂不出现。counts 给出每类「应处理总数 total（过滤前）/ 可见数
+    visible（过滤后）」，顶层 total 为可见条数。学生调用 403。
+    """
+    if user.role == "student":
+        raise HTTPException(status_code=403, detail="学生没有教学待办")
+    all_items = _aggregate_teacher_todos(db, user)
+    states = {s.todo_key: s for s in db.query(TeacherTodoState).filter(
+        TeacherTodoState.teacher_id == user.id)}
+    now = datetime.now()
+
+    def hidden(item) -> bool:
+        st = states.get(item["todo_key"])
+        if not st:
+            return False
+        if st.action == "ignore":
+            return True
+        return bool(st.action == "defer" and st.defer_until and st.defer_until > now)
+
+    counts = {}
+    visible = []
+    for t in TODO_TYPES:
+        group = [i for i in all_items if i["type"] == t]
+        vis = [i for i in group if not hidden(i)]
+        counts[t] = {"total": len(group), "visible": len(vis)}
+        visible.extend(vis)
+    visible.sort(key=lambda x: (TODO_TYPE_ORDER[x["type"]], x["sort_time"]))
+    for i in visible:
+        i.pop("sort_time", None)
+    return {"total": len(visible), "counts": counts, "items": visible}
+
+
+@router.post("/teacher-todos/state", response_model=dict)
+def teacher_todo_state(body: TodoStateIn, user: User = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    """待办状态操作：defer 延后 24 小时 / ignore 长期隐藏 / restore 撤销还原。
+
+    仅 teacher/admin。状态按（操作者, todo_key）落 TeacherTodoState，
+    restore 即删行（前端「撤销上一次」与批量撤销都走这里逐个还原）。
+    """
+    if user.role == "student":
+        raise HTTPException(status_code=403, detail="学生不能操作教学待办")
+    row = db.query(TeacherTodoState).filter(
+        TeacherTodoState.teacher_id == user.id,
+        TeacherTodoState.todo_key == body.todo_key).first()
+    if body.action == "restore":
+        if row:
+            db.delete(row)
+            db.commit()
+        return {"ok": True, "todo_key": body.todo_key, "action": "restore",
+                "defer_until": None}
+    defer_until = datetime.now() + timedelta(hours=24) if body.action == "defer" else None
+    if row:
+        row.action = body.action
+        row.defer_until = defer_until
+    else:
+        row = TeacherTodoState(teacher_id=user.id, todo_key=body.todo_key,
+                               action=body.action, defer_until=defer_until)
+        db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"ok": True, "todo_key": body.todo_key, "action": row.action,
+            "defer_until": row.defer_until}
 
 
 # ---------------- 课程知识评估 ----------------

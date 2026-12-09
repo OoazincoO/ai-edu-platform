@@ -249,6 +249,8 @@ class LearnRecordOut(BaseModel):
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     course_title: Optional[str] = None
+    teacher_name: Optional[str] = None  # 首页「继续学习」卡展示用，同样由后端关联补齐
+    cover_url: Optional[str] = None  # 课程封面地址快照，供前端 coverFor 解析
 
 
 class OrderOut(BaseModel):
@@ -432,6 +434,7 @@ class NotificationOut(BaseModel):
     title: str
     content: Optional[str] = None
     is_read: bool
+    broadcast_id: Optional[int] = None
     related_type: Optional[str] = None
     related_id: Optional[int] = None
     created_at: Optional[datetime] = None
@@ -521,6 +524,18 @@ class ExamIn(BaseModel):
 class ExamSubmitIn(BaseModel):
     """交卷请求：answers 为 {question_id: [选项下标...]}。"""
     answers: dict[str, list[int]] = {}
+
+
+class TodoStateIn(BaseModel):
+    """教师待办状态操作请求：defer 延后 24 小时 / ignore 长期忽略 / restore 撤销还原。"""
+    todo_key: str = Field(min_length=1, max_length=100)
+    action: str = Field(pattern="^(defer|ignore|restore)$")
+
+
+class BroadcastIn(BaseModel):
+    """课程广播发送请求：标题与正文即学生收到的通知标题与正文。"""
+    title: str = Field(min_length=1, max_length=150)
+    content: str = Field(min_length=1, max_length=5000)
 
 
 # ================= 实训课模块（practice） =================

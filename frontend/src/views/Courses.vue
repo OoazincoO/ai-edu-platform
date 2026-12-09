@@ -103,9 +103,9 @@ const total = ref(0)
 const freeVal = ref('')
 // 后端提供的筛选项集合：类别、技术体系、技术方向、等级
 const filters = reactive({ categories: [], tech_systems: [], directions: [], levels: [] })
-// 课程列表查询参数：各筛选条件、关键词、排序字段与分页
+// 课程列表查询参数：各筛选条件、关键词、排序字段与分页；kind 由首页入口卡带入（实训课）不走下拉
 const query = reactive({
-  category: '', tech_system: '', direction: '', level: '',
+  category: '', tech_system: '', direction: '', level: '', kind: '',
   keyword: '', sort_by: 'created_at', page: 1, size: 12
 })
 
@@ -152,6 +152,8 @@ function goDetail(id) {
 // 页面挂载时先拉取筛选项（失败不阻断列表）；若从首页搜索跳入则预填关键词，再加载第一页课程
 onMounted(async () => {
   if (route.query.keyword) query.keyword = String(route.query.keyword)
+  if (route.query.category) query.category = String(route.query.category)
+  if (route.query.kind) query.kind = String(route.query.kind)
   try { Object.assign(filters, await courseApi.filters()) } catch { /* 忽略 */ }
   load()
 })

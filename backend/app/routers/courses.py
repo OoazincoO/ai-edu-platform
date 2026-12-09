@@ -16,10 +16,11 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import (ChapterCompletion, Comment, Course, CourseChapter,
-                      CourseOrder, Favorite, LearnRecord, Teacher, User)
-from ..schemas import (ChapterOut, CommentIn, CommentOut, CourseIn, CourseOut,
-                       LearnRecordOut, OrderOut, ProgressIn)
+from ..models import (ChapterCompletion, Comment, Course, CourseBroadcast,
+                      CourseChapter, CourseOrder, Favorite, LearnRecord,
+                      Notification, Teacher, User)
+from ..schemas import (BroadcastIn, ChapterOut, CommentIn, CommentOut, CourseIn,
+                       CourseOut, LearnRecordOut, OrderOut, ProgressIn)
 from ..security import get_current_user, get_optional_user, require_roles
 
 router = APIRouter(prefix="/api/courses", tags=["课程"])
@@ -93,6 +94,7 @@ def assert_course_owner(db: Session, user: User, course: Course):
 @router.get("", response_model=dict)
 def list_courses(
     category: Optional[str] = None,
+    kind: Optional[str] = None,
     tech_system: Optional[str] = None,
     direction: Optional[str] = None,
     level: Optional[str] = None,
@@ -121,6 +123,8 @@ def list_courses(
         q = q.filter(Course.status == 1)
     if category:
         q = q.filter(Course.category == category)
+    if kind:
+        q = q.filter(Course.kind == kind)
     if tech_system:
         q = q.filter(Course.tech_system == tech_system)
     if direction:
@@ -175,6 +179,8 @@ def my_learning(user: User = Depends(get_current_user), db: Session = Depends(ge
     for r in recs:
         o = LearnRecordOut.model_validate(r)
         o.course_title = r.course.title if r.course else None
+        o.teacher_name = r.course.teacher.name if r.course and r.course.teacher else None
+        o.cover_url = r.course.cover_url if r.course else None
         out.append(o)
     return out
 
@@ -306,6 +312,74 @@ def course_learners(course_id: int, user: User = Depends(teacher_or_admin),
         })
     return {"course_id": course_id, "course_title": c.title,
             "total": len(items), "items": items}
+
+
+def broadcast_out(db: Session, b: CourseBroadcast) -> dict:
+    """广播记录输出：附已读数（按通知行 broadcast_id + is_read 统计）。"""
+    read_count = (db.query(Notification)
+                  .filter(Notification.broadcast_id == b.id,
+                          Notification.is_read == True)  # noqa: E712
+                  .count())
+    return {
+        "id": b.id, "course_id": b.course_id, "teacher_id": b.teacher_id,
+        "teacher_name": _student_display(db, b.teacher_id),
+        "title": b.title, "content": b.content,
+        "recipient_count": b.recipient_count, "read_count": read_count,
+        "created_at": b.created_at,
+    }
+
+
+def _student_display(db: Session, user_id: int):
+    u = db.get(User, user_id)
+    return (u.nickname or u.username) if u else None
+
+
+# 接口：POST /api/courses/{course_id}/broadcast —— 本课教师或 admin
+@router.post("/{course_id}/broadcast", response_model=dict)
+def send_broadcast(course_id: int, body: BroadcastIn,
+                   user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """课程广播：给本课全部有学习记录的学生各发一条站内通知。
+
+    权限：学生 403；教师限自己名下课程（assert_course_owner），admin 不限。
+    通知 type=课程广播、related 指向本课（点击跳课程详情）；广播本身落
+    CourseBroadcast 留痕（含接收人数），通知行以 broadcast_id 指回以便
+    统计已读。本课暂无学生时 recipient_count=0，仍算发送成功。
+    """
+    if user.role == "student":
+        raise HTTPException(status_code=403, detail="学生不能发送课程广播")
+    c = get_course_or_404(db, course_id)
+    assert_course_owner(db, user, c)
+    b = CourseBroadcast(course_id=c.id, teacher_id=user.id, title=body.title,
+                        content=body.content, recipient_count=0)
+    db.add(b)
+    db.flush()  # 先拿到广播 id，通知行要以 broadcast_id 指回
+    uids = [r.user_id for r in db.query(LearnRecord).filter(
+        LearnRecord.course_id == c.id)]
+    for uid in uids:
+        db.add(Notification(user_id=uid, type="课程广播", title=body.title,
+                            content=body.content, broadcast_id=b.id,
+                            related_type="course", related_id=c.id))
+    b.recipient_count = len(uids)
+    db.commit()
+    db.refresh(b)
+    return broadcast_out(db, b)
+
+
+# 接口：GET /api/courses/{course_id}/broadcasts —— 本课教师或 admin
+@router.get("/{course_id}/broadcasts", response_model=dict)
+def list_broadcasts(course_id: int, user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """本课广播历史（倒序）：含接收人数与已读数。权限同发送接口。"""
+    if user.role == "student":
+        raise HTTPException(status_code=403, detail="学生不能查看课程广播记录")
+    c = get_course_or_404(db, course_id)
+    assert_course_owner(db, user, c)
+    rows = (db.query(CourseBroadcast).filter(CourseBroadcast.course_id == c.id)
+            .order_by(CourseBroadcast.created_at.desc(),
+                      CourseBroadcast.id.desc()).all())
+    return {"course_id": c.id, "total": len(rows),
+            "items": [broadcast_out(db, b) for b in rows]}
 
 
 # 接口：POST /api/courses —— teacher 或 admin

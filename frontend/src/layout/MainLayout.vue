@@ -14,6 +14,8 @@
           <el-menu-item v-if="auth.isLoggedIn" index="/my/learning"><span>我的学习</span></el-menu-item>
           <el-menu-item v-if="auth.isLoggedIn" index="/my/applications"><span>我的申请</span></el-menu-item>
           <el-menu-item v-if="auth.isLoggedIn" index="/teaching"><span>作业及考试</span></el-menu-item>
+          <el-menu-item v-if="auth.canManage" index="/teacher/todos"><span>教学待办</span></el-menu-item>
+          <el-menu-item v-if="auth.isLoggedIn && auth.user?.role === 'student'" index="/my/wrong-book"><span>错题本</span></el-menu-item>
           <el-sub-menu index="ai">
             <template #title><span>AI 学习助手</span></template>
             <el-menu-item index="/ai/chat">智能答疑</el-menu-item>
@@ -61,6 +63,9 @@
     <main class="main">
       <router-view />
     </main>
+    <!-- 小艾伴学全局挂载：登录/官网为布局外独立路由天然不显示；布局内按路由
+         meta.hideCompanion 名单隐藏（考试作答页、后台管理、智能答疑专页） -->
+    <AiCompanion v-if="!route.meta.hideCompanion" :course-id="companionCourseId" />
   </div>
 </template>
 
@@ -69,11 +74,21 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../store/auth'
 import { notificationApi } from '../api'
+import AiCompanion from '../components/AiCompanion.vue'
 
 // 当前路由、路由跳转对象与登录状态仓库
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+
+// 小艾课程上下文推导：课程详情页取路径 id；实训页取路径 courseId；
+// 作业及考试等页取 ?course_id= 查询参数；都拿不到时为 null 走通用模式
+const companionCourseId = computed(() => {
+  if (route.name === 'course-detail') return Number(route.params.id) || null
+  if (route.name === 'practice') return Number(route.params.courseId) || null
+  const q = Number(route.query.course_id)
+  return q > 0 ? q : null
+})
 
 // 通知铃铛：登录后拉取未读数与最近通知，路由变化时刷新角标
 const unread = ref(0)

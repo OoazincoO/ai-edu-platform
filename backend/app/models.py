@@ -301,6 +301,7 @@ class Notification(Base):
     title = Column(String(150), nullable=False)  # 通知标题
     content = Column(Text)  # 通知正文
     is_read = Column(Boolean, default=False)  # 是否已读，未读计数按它统计
+    broadcast_id = Column(Integer, ForeignKey("edu_course_broadcast.id"), nullable=True)  # 课程广播来源（广播通知才有值，广播已读数按它统计）
     related_type = Column(String(30), nullable=True)  # 关联对象类型：course/job（点击通知跳转用，审计#25）
     related_id = Column(Integer, nullable=True)  # 关联对象 id
     created_at = Column(DateTime, default=now)  # 通知生成时间
@@ -557,3 +558,36 @@ class CourseAssessment(Base):
     source = Column(String(20), default="rule-mock")  # llm 真实大模型 / rule-mock 规则评估
     result_json = Column(Text)  # 完整评估 JSON（分项掌握度、薄弱点、建议）
     created_at = Column(DateTime, default=now)  # 生成时间
+
+
+class TeacherTodoState(Base):
+    """教师待办处理状态（教学待办模块）：待办本身由业务数据实时聚合、不落库，
+    本表只记录教师对某条待办做过的「延后/忽略」动作，聚合时据此过滤。
+
+    todo_key 是聚合项的稳定标识（如 grade:{submission_id}、
+    warning:{course_id}:{student_id}），唯一约束保证一位教师对同一条待办
+    只有一行状态；restore（撤销）即删除该行。
+    """
+    __tablename__ = "edu_teacher_todo_state"
+    __table_args__ = (UniqueConstraint("teacher_id", "todo_key",
+                                       name="uq_todo_state_teacher_key"),)
+    id = Column(Integer, primary_key=True)  # 主键
+    teacher_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False, index=True)  # 操作教师账号（admin 操作时为 admin 账号）
+    todo_key = Column(String(100), nullable=False)  # 待办稳定标识（聚合端生成，见 teaching.teacher_todos）
+    action = Column(String(20), nullable=False)  # defer 延后 / ignore 忽略
+    defer_until = Column(DateTime, nullable=True)  # 延后到期时间（defer 时为操作时刻 +24 小时；ignore 为空）
+    updated_at = Column(DateTime, default=now, onupdate=now)  # 最近操作时间
+
+
+class CourseBroadcast(Base):
+    """课程广播记录（教师端）：任课老师向本课全体在学学生发一条站内通知时
+    落一行留痕（标题/正文/接收人数）；实际通知行在 edu_notification，
+    以 broadcast_id 指回本行，广播历史的已读数据此统计。"""
+    __tablename__ = "edu_course_broadcast"
+    id = Column(Integer, primary_key=True)  # 主键
+    course_id = Column(Integer, ForeignKey("edu_course.id"), nullable=False, index=True)  # 广播所属课程
+    teacher_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False)  # 发送者账号（任课老师/admin）
+    title = Column(String(150), nullable=False)  # 广播标题（即通知标题）
+    content = Column(Text)  # 广播正文（即通知正文）
+    recipient_count = Column(Integer, default=0)  # 接收人数（发送时有学习记录的学生数快照）
+    created_at = Column(DateTime, default=now)  # 发送时间

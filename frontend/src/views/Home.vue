@@ -21,6 +21,62 @@
     </div>
     </section>
 
+    <!-- 四大入口卡：按类别/类型直达课程广场筛选（理论/认证走 category，实训走 kind=practice），实习就业直达岗位页 -->
+    <section class="block">
+      <div class="entry-grid">
+        <div v-for="e in entryCards" :key="e.no" class="entry-card" @click="router.push(e.to)">
+          <span class="entry-no">{{ e.no }}</span>
+          <span class="entry-icon"><el-icon :size="20"><component :is="e.icon" /></el-icon></span>
+          <span class="entry-name">{{ e.name }}</span>
+          <span class="entry-desc">{{ e.desc }}</span>
+          <span class="entry-go">进入<el-icon class="el-icon--right"><ArrowRight /></el-icon></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 学生学习工作台：继续学习 + 今天的学习待办 + 错题本入口（仅登录学生可见，数据来自待办与学习记录接口） -->
+    <section v-if="isStudent" class="block">
+      <div class="block-head"><h2 class="block-title">学习工作台</h2></div>
+      <el-row :gutter="16" class="wb-row">
+        <el-col :xs="24" :md="8">
+          <el-card class="wb-card" shadow="never">
+            <template #header><span class="card-h">继续学习</span></template>
+            <div v-if="contCourse" class="cont-body">
+              <img v-if="coverFor({ cover_url: contCourse.cover_url, title: contCourse.course_title })" class="cont-cover"
+                :src="coverFor({ cover_url: contCourse.cover_url, title: contCourse.course_title })" :alt="contCourse.course_title" loading="lazy" />
+              <h3 class="cont-title">{{ contCourse.course_title }}</h3>
+              <p class="meta">讲师：{{ contCourse.teacher_name || '-' }} · {{ contCourse.status }}</p>
+              <el-progress type="circle" :percentage="Math.round(contCourse.progress || 0)" :width="88" class="cont-ring" />
+              <el-button type="primary" class="cont-btn" @click="router.push(`/courses/${contCourse.course_id}`)">继续学习</el-button>
+            </div>
+            <el-empty v-else description="还没有学习记录，去选一门课开始吧" :image-size="64" />
+          </el-card>
+        </el-col>
+        <el-col :xs="24" :md="16">
+          <el-card class="wb-card" shadow="never">
+            <template #header><span class="card-h">今天的学习</span><span class="card-h-sub">按截止时间排序，先完成最近的一项</span></template>
+            <div v-if="todos.length" class="todo-list">
+              <div v-for="(t, i) in todos" :key="t.type + '-' + t.id" :class="['todo-item', { focus: i === 0 }]" @click="goTodo(t)">
+                <el-tag v-if="i === 0" type="danger" size="small">今日焦点</el-tag>
+                <el-tag size="small" :type="t.type === 'assignment' ? 'warning' : 'success'">{{ t.type === 'assignment' ? '作业' : '考试' }}</el-tag>
+                <span class="todo-title">{{ t.title }}</span>
+                <span class="todo-course">{{ t.course_title || '' }}</span>
+                <span class="todo-deadline">{{ t.deadline ? '截止 ' + fmtTime(t.deadline) : '不限期' }}</span>
+                <el-tag v-if="t.overdue" type="danger" size="small" effect="dark">已过期</el-tag>
+              </div>
+            </div>
+            <el-empty v-else description="没有待办，全部完成了" :image-size="64" />
+          </el-card>
+        </el-col>
+      </el-row>
+      <div class="wrong-entry" @click="router.push('/my/wrong-book')">
+        <span class="wrong-icon"><el-icon :size="18"><Notebook /></el-icon></span>
+        <span class="wrong-name">错题本</span>
+        <span class="wrong-desc">汇总全部考试中答错的题，针对性复盘</span>
+        <span class="entry-go">打开<el-icon class="el-icon--right"><ArrowRight /></el-icon></span>
+      </div>
+    </section>
+
     <!-- 精选课程：按评分取前 4 门，卡片样式与课程广场一致 -->
     <section class="block">
       <div class="block-head">
@@ -86,7 +142,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { courseApi, jobApi } from '../api'
+import { courseApi, jobApi, teachingApi } from '../api'
 import { useAuthStore } from '../store/auth'
 import { coverFor } from '../utils/covers'
 
@@ -101,6 +157,33 @@ const hotJobs = ref([])
 const loadingCourses = ref(true)
 const loadingJobs = ref(true)
 const stats = reactive({ courses: 0, learners: 0, jobs: 0 })
+
+// 四大入口卡：理论/认证按课程类别筛选，实训按课程类型 kind=practice 筛选，实习就业直达岗位页
+const entryCards = [
+  { no: '01', name: '理论课程', desc: '打牢基础，建立知识体系', icon: 'Reading', to: { path: '/courses', query: { category: '理论' } } },
+  { no: '02', name: '实训课程', desc: '项目驱动，动手做出作品', icon: 'Tools', to: { path: '/courses', query: { kind: 'practice' } } },
+  { no: '03', name: '认证课程', desc: '对标岗位能力，拿到认证', icon: 'Medal', to: { path: '/courses', query: { category: '认证' } } },
+  { no: '04', name: '实习就业', desc: '真实岗位，投递与 AI 面试', icon: 'Briefcase', to: { path: '/jobs' } }
+]
+
+// 学生工作台数据：待办清单与最近学习的课程（学习记录接口按最近学习倒序，第一条即续学目标）
+const isStudent = computed(() => auth.isLoggedIn && auth.user?.role === 'student')
+const todos = ref([])
+const contCourse = ref(null)
+
+function fmtTime(t) { return t ? String(t).replace('T', ' ').slice(0, 16) : '' }
+
+// 点待办跳「作业及考试」对应课程与页签（沿用 ?course_id=&tab= 约定）
+function goTodo(t) {
+  router.push({ path: '/teaching', query: { course_id: t.course_id, tab: t.type === 'assignment' ? 'assign' : 'exam' } })
+}
+
+// 拉工作台数据：两路独立请求，任一失败只影响对应卡片，不整页报错
+async function loadWorkbench() {
+  if (!isStudent.value) return
+  try { const res = await teachingApi.myTodos(); todos.value = res.items || [] } catch { /* ignore */ }
+  try { const recs = await courseApi.myLearning(); contCourse.value = (recs || [])[0] || null } catch { /* ignore */ }
+}
 
 // AI 助手四项入口（图标为全局注册的 Element Plus 图标组件名；批改入口按角色换名）
 const aiEntries = computed(() => [
@@ -133,7 +216,7 @@ async function load() {
   } catch { /* ignore */ } finally { loadingJobs.value = false }
 }
 
-onMounted(load)
+onMounted(() => { load(); loadWorkbench() })
 </script>
 
 <style scoped>
@@ -203,5 +286,56 @@ onMounted(load)
   .hero-title { font-size: 27px; }
   .hero-stats { gap: 22px; }
 }
+.entry-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.entry-card {
+  position: relative; background: #fff; border: 1px solid #e3e3e6; border-radius: 18px;
+  padding: 18px; cursor: pointer; display: flex; flex-direction: column; gap: 5px; overflow: hidden;
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+.entry-card:hover { transform: translateY(-3px); box-shadow: 0 12px 26px rgba(0, 0, 0, 0.08); }
+.entry-no {
+  position: absolute; right: 10px; top: 2px; font-size: 52px; font-weight: 700;
+  color: rgba(0, 113, 227, 0.08); line-height: 1; pointer-events: none;
+}
+.entry-icon {
+  width: 42px; height: 42px; border-radius: 11px; color: #fff; background: var(--app-grad);
+  display: flex; align-items: center; justify-content: center; margin-bottom: 4px;
+}
+.entry-name { font-weight: 700; font-size: 16px; color: #1d1d1f; }
+.entry-desc { font-size: 12.5px; color: #86868b; }
+.entry-go { color: #0071e3; font-size: 13px; font-weight: 500; margin-top: 4px; display: inline-flex; align-items: center; }
+.wb-row { row-gap: 16px; }
+.wb-card { height: 100%; }
+.card-h { font-weight: 700; font-size: 15px; color: #1d1d1f; }
+.card-h-sub { margin-left: 10px; font-size: 12.5px; color: #86868b; }
+.cont-body { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
+.cont-cover { width: 100%; height: 110px; object-fit: cover; border-radius: 12px; }
+.cont-title { margin: 4px 0 0; font-size: 16px; font-weight: 600; color: #1d1d1f; }
+.cont-ring { margin: 4px 0; }
+.cont-btn { padding-left: 26px; padding-right: 26px; }
+.todo-list { display: flex; flex-direction: column; }
+.todo-item {
+  display: flex; align-items: center; gap: 8px; padding: 11px 10px; cursor: pointer;
+  border-bottom: 1px solid #ececf0; border-radius: 10px; flex-wrap: wrap;
+}
+.todo-item:last-child { border-bottom: none; }
+.todo-item:hover { background: #f5f5f7; }
+.todo-item.focus { background: #fff5f5; }
+.todo-title { font-weight: 600; color: #1d1d1f; }
+.todo-course { color: #86868b; font-size: 13px; }
+.todo-deadline { margin-left: auto; color: #6e6e73; font-size: 13px; }
+.wrong-entry {
+  margin-top: 14px; background: #fff; border: 1px solid #e3e3e6; border-radius: 18px;
+  padding: 14px 18px; cursor: pointer; display: flex; align-items: center; gap: 10px;
+  transition: transform 0.22s ease, box-shadow 0.22s ease;
+}
+.wrong-entry:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(0, 0, 0, 0.07); }
+.wrong-icon {
+  width: 36px; height: 36px; border-radius: 10px; color: #fff; background: var(--app-grad);
+  display: flex; align-items: center; justify-content: center; flex: none;
+}
+.wrong-name { font-weight: 700; color: #1d1d1f; }
+.wrong-desc { font-size: 12.5px; color: #86868b; }
+.wrong-entry .entry-go { margin-left: auto; margin-top: 0; }
 .foot { text-align: center; color: #9aa1b5; font-size: 13px; margin: 6px 0 10px; }
 </style>

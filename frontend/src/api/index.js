@@ -29,6 +29,8 @@ export const courseApi = {
   completeChapter: (id, chapterId) => http.post(`/courses/${id}/chapters/${chapterId}/complete`),
   comment: (id, data) => http.post(`/courses/${id}/comments`, data),
   learners: (id) => http.get(`/courses/${id}/learners`),
+  broadcast: (id, data) => http.post(`/courses/${id}/broadcast`, data),
+  broadcasts: (id) => http.get(`/courses/${id}/broadcasts`),
   myLearning: () => http.get('/courses/my/learning'),
   myOrders: () => http.get('/courses/my/orders'),
   myFavorites: () => http.get('/courses/my/favorites')
@@ -114,7 +116,11 @@ export const teachingApi = {
   myResult: (id) => http.get(`/teaching/exams/${id}/my-result`),
   listAttempts: (id) => http.get(`/teaching/exams/${id}/attempts`),
   generateAssessment: (courseId) => http.post(`/teaching/courses/${courseId}/assessment`, {}, { timeout: AI_TIMEOUT }),
-  getAssessment: (courseId) => http.get(`/teaching/courses/${courseId}/assessment`, { silent: true })
+  getAssessment: (courseId) => http.get(`/teaching/courses/${courseId}/assessment`, { silent: true }),
+  myTodos: () => http.get('/teaching/my-todos'),
+  myWrongQuestions: () => http.get('/teaching/my-wrong-questions'),
+  teacherTodos: () => http.get('/teaching/teacher-todos'),
+  todoState: (data) => http.post('/teaching/teacher-todos/state', data)
 }
 
 // 实训课接口：项目列表与管理、选项目、四阶段提交与 AI 检测（检测走 AI 超时）、老师查看与评分

@@ -1,5 +1,6 @@
-<!-- AI 伴学悬浮窗「小艾」：固定在课程页右下角，点开为对话面板；
-     复用智能答疑接口 /ai/qa 并带当前课程上下文，回答标注来源（大模型/规则） -->
+<!-- AI 伴学悬浮窗「小艾」：全局挂载于主布局右下角，默认收起为头像按钮，
+     点开为对话面板；复用智能答疑接口 /ai/qa，课程上下文由布局按路由推导
+     传入（有课程时围绕本课答疑，无课程时走通用模式），回答标注来源 -->
 <template>
   <div class="companion">
     <button v-if="!open" class="fab" @click="openPanel()">
@@ -12,7 +13,7 @@
           <img class="panel-avatar" :src="moodSrc" alt="小艾" />
           <div class="panel-title-wrap">
             <span class="panel-title">小艾 · AI 伴学</span>
-            <span class="panel-sub">{{ courseTitle }}</span>
+            <span class="panel-sub">{{ titleText || '通用伴学模式' }}</span>
           </div>
         </div>
         <button class="panel-close" @click="open = false">×</button>
@@ -34,7 +35,7 @@
         <button v-for="q in quick" :key="q" class="chip" @click="ask(q)">{{ q }}</button>
       </div>
       <div v-if="auth.isLoggedIn" class="panel-input">
-        <input v-model="input" placeholder="问小艾本课的问题…" @keyup.enter="ask()" />
+        <input v-model="input" :placeholder="courseId ? '问小艾本课的问题…' : '问小艾学习上的问题…'" @keyup.enter="ask()" />
         <button :disabled="loading" @click="ask()">发送</button>
       </div>
       <p v-else class="login-hint">登录后即可向小艾提问，<router-link to="/login">去登录</router-link></p>
@@ -43,17 +44,29 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { aiApi } from '../api'
+import { aiApi, courseApi } from '../api'
 import { useAuthStore } from '../store/auth'
+import { onCompanionAsk } from '../utils/companionBus'
 
-// 当前课程上下文：问答会带上 course_id，小艾的回答围绕本课内容
+// 课程上下文：由布局按路由推导传入；courseId 为空即通用模式（问答不带
+// course_id，后端走通用答疑）；courseTitle 可由父级直接给，未给且有课
+// 程 id 时组件按 id 拉课程详情补齐标题
 const props = defineProps({
-  courseId: { type: Number, required: true },
+  courseId: { type: Number, default: null },
   courseTitle: { type: String, default: '' }
 })
 const auth = useAuthStore()
+
+// 展示标题：优先父级传入，其次按课程 id 拉取，都没有则为空走通用文案
+const fetchedTitle = ref('')
+const titleText = computed(() => props.courseTitle || fetchedTitle.value)
+async function loadTitle() {
+  fetchedTitle.value = ''
+  if (!props.courseId || props.courseTitle) return
+  try { const c = await courseApi.detail(props.courseId); fetchedTitle.value = c?.title || '' } catch { /* 标题拉取失败不影响问答 */ }
+}
 
 // 小艾的动态状态：idle 待机（眨眼、耳朵轻抖）/ thinking 思考（等回答时）/
 // talking 回复（答完后短暂做讲解动作，随后自动回到待机）；三态均为动图
@@ -72,10 +85,25 @@ const input = ref('')
 const loading = ref(false)
 const sessionId = ref(null)
 const bodyRef = ref(null)
-const messages = ref([
-  { role: 'ai', content: `你好，我是小艾，你的 AI 伴学。正在陪你学《${props.courseTitle}》，本课的任何问题都可以问我，也可以点下面的快捷问题开始。` }
-])
-const quick = ['这门课主要讲什么？', '帮我总结本课重点', '给我一个学习安排']
+// 开场白与快捷问题按模式区分：课程模式围绕本课，通用模式围绕学习本身
+function greeting() {
+  return props.courseId
+    ? `你好，我是小艾，你的 AI 伴学。正在陪你学《${titleText.value || '这门课'}》，本课的任何问题都可以问我，也可以点下面的快捷问题开始。`
+    : '你好，我是小艾，你的 AI 伴学。课程选择、学习安排、学习报告，任何学习上的问题都可以问我，也可以点下面的快捷问题开始。'
+}
+const messages = ref([{ role: 'ai', content: greeting() }])
+const quick = computed(() => props.courseId
+  ? ['这门课主要讲什么？', '帮我总结本课重点', '给我一个学习安排']
+  : ['帮我推荐一门适合入门的课', '给我一个学习安排', '怎么查看我的学习报告？'])
+
+// 上下文切换（换课程、或从课程页离开到通用页）：重置会话与消息流，
+// 避免把上一门课的上下文带进新场景；标题随后异步补齐再刷新开场白
+watch(() => props.courseId, async () => {
+  sessionId.value = null
+  messages.value = [{ role: 'ai', content: greeting() }]
+  await loadTitle()
+  if (titleText.value) messages.value = [{ role: 'ai', content: greeting() }]
+})
 
 // 打开面板并滚到底部
 function openPanel() {
@@ -113,12 +141,21 @@ async function ask(text) {
   }
 }
 
-// 供课程页「学习进度推荐」调用：打开面板并直接替学生问一句
+// 供业务页面调用：打开面板并直接替学生问一句（全局化后课程页经
+// companionBus 事件触发，本方法仍保留供 ref 直接调用）
 function askWith(text) {
   openPanel()
   ask(text)
 }
 defineExpose({ askWith })
+
+// 挂载时补齐课程标题并订阅全局提问事件；卸载时取消订阅防重复触发
+onMounted(async () => {
+  await loadTitle()
+  if (titleText.value && messages.value.length === 1) messages.value = [{ role: 'ai', content: greeting() }]
+})
+const offAsk = onCompanionAsk((text) => askWith(text))
+onUnmounted(() => { offAsk() })
 </script>
 
 <style scoped>
