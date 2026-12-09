@@ -125,7 +125,7 @@ export const practiceApi = {
   removeProject: (pid) => http.delete(`/practice/projects/${pid}`),
   selectProject: (pid) => http.post(`/practice/projects/${pid}/select`),
   myRecord: (courseId) => http.get(`/practice/my/${courseId}`),
-  submitDesign: (rid, design_text) => http.post(`/practice/records/${rid}/design`, { design_text }),
+  submitDesign: (rid, design_text, design_file_url) => http.post(`/practice/records/${rid}/design`, { design_text, design_file_url: design_file_url || null }),
   reviewDesign: (rid) => http.post(`/practice/records/${rid}/design/review`, {}, { timeout: AI_TIMEOUT }),
   confirmDesign: (rid) => http.post(`/practice/records/${rid}/design/confirm`),
   submitImplement: (rid, data) => http.post(`/practice/records/${rid}/implement`, data),
@@ -133,7 +133,11 @@ export const practiceApi = {
   confirmImplement: (rid) => http.post(`/practice/records/${rid}/implement/confirm`),
   submitFinal: (rid, data) => http.post(`/practice/records/${rid}/final`, data),
   courseRecords: (courseId) => http.get(`/practice/courses/${courseId}/records`),
-  scoreRecord: (rid, data) => http.post(`/practice/records/${rid}/score`, data)
+  scoreRecord: (rid, data) => http.post(`/practice/records/${rid}/score`, data),
+  // 项目更换申请：选定即锁定，更换须学生提交申请、老师审批（学生看自己的，老师看本课的）
+  createChangeRequest: (rid, data) => http.post(`/practice/records/${rid}/change-requests`, data),
+  listChangeRequests: (status) => http.get('/practice/change-requests', { params: status ? { status } : {} }),
+  reviewChangeRequest: (qid, data) => http.post(`/practice/change-requests/${qid}/review`, data)
 }
 
 // 课程兑换码接口：老师生成/查看/停用当前码与兑换名单；学生凭码兑换报名

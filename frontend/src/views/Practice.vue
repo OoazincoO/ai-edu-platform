@@ -55,6 +55,38 @@
             </el-table-column>
           </el-table>
         </el-tab-pane>
+        <el-tab-pane label="更换申请" name="changes">
+          <el-empty v-if="changeRequests.length === 0" description="暂无更换申请" :image-size="56" />
+          <el-table v-else :data="changeRequests" stripe style="width:100%">
+            <el-table-column prop="student_name" label="学生" min-width="100" />
+            <el-table-column label="原项目 → 目标项目" min-width="240">
+              <template #default="{ row }">{{ row.from_project_title }} → {{ row.to_project_title }}</template>
+            </el-table-column>
+            <el-table-column prop="reason" label="理由" min-width="160" />
+            <el-table-column label="当前阶段" width="110">
+              <template #default="{ row }"><el-tag size="small">{{ stageLabel(row.current_stage) }}</el-tag></template>
+            </el-table-column>
+            <el-table-column label="申请时间" width="150">
+              <template #default="{ row }">{{ fmtTime(row.created_at) }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }"><el-tag size="small" :type="changeStatusType(row.status)">{{ changeStatusLabel(row.status) }}</el-tag></template>
+            </el-table-column>
+            <el-table-column label="审批备注" min-width="120">
+              <template #default="{ row }">{{ row.review_note || '—' }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="140">
+              <template #default="{ row }">
+                <template v-if="row.status === 'pending'">
+                  <el-button size="small" link type="success" @click="approveChange(row)">批准</el-button>
+                  <el-button size="small" link type="danger" @click="rejectChange(row)">驳回</el-button>
+                </template>
+                <span v-else class="meta">已处理</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <p class="meta" style="margin-top:10px">批准后学生的项目将切换为目标项目，实训阶段重置回「设计方案」、进度回到 10，旧阶段内容仅保留在记录留痕中。</p>
+        </el-tab-pane>
       </el-tabs>
     </template>
 
@@ -70,12 +102,11 @@
       <el-alert v-if="!record" type="info" :closable="false" class="block"
         title="先从下面选定一个实训项目，随后按四个阶段逐步推进；每阶段的 AI 检测只给增修意见，是否进入下一阶段由你自己确认。" />
 
-      <!-- 阶段一前置：选项目 -->
-      <el-card v-if="!record || record.stage === 'design'" class="block" shadow="never">
+      <!-- 阶段一前置：选项目（仅未选定时显示全部项目；选定即锁定，不再展示列表） -->
+      <el-card v-if="!record" class="block" shadow="never">
         <template #header><b>第一步 · 选择实训项目</b></template>
         <div class="project-grid">
-          <el-card v-for="p in projects" :key="p.id" shadow="hover"
-            :class="['project-card', record?.project_id === p.id ? 'selected' : '']">
+          <el-card v-for="p in projects" :key="p.id" shadow="hover" class="project-card">
             <div class="p-head">
               <b>{{ p.title }}</b>
               <el-tag size="small" :type="levelType(p.level)">{{ p.level || '—' }}</el-tag>
@@ -83,33 +114,75 @@
             <p class="meta">{{ p.source_type || '' }} · {{ p.year || '' }} 年</p>
             <p class="p-desc">{{ p.description }}</p>
             <p class="meta">产出形式：{{ p.deliverables }}</p>
-            <el-button :type="record?.project_id === p.id ? 'success' : 'primary'" size="small"
-              :disabled="record?.project_id === p.id" @click="selectProject(p)">
-              {{ record?.project_id === p.id ? '已选定' : '选定此项目' }}
-            </el-button>
+            <el-button type="primary" size="small" @click="selectProject(p)">选定此项目</el-button>
           </el-card>
         </div>
       </el-card>
 
-      <!-- 阶段一：设计方案 -->
+      <!-- 已选定：只显示已选项目卡 + 更换申请区 -->
+      <el-card v-if="record" class="block" shadow="never">
+        <template #header><b>已选定项目</b></template>
+        <div class="p-head">
+          <b>{{ selectedProject?.title || record.project_title }}</b>
+          <el-tag v-if="selectedProject" size="small" :type="levelType(selectedProject.level)">{{ selectedProject.level || '—' }}</el-tag>
+        </div>
+        <p class="meta">{{ selectedProject?.source_type || '' }} · {{ selectedProject?.year || '' }} 年</p>
+        <p class="p-desc">{{ selectedProject?.description }}</p>
+        <p class="meta">产出形式：{{ selectedProject?.deliverables }}</p>
+        <el-alert type="info" :closable="false" class="block-sm"
+          title="项目选定后不可直接更改；如需更换，请提交更换申请，等待老师审批通过后生效（批准后阶段将重置）。" />
+        <div class="actions">
+          <el-button type="warning" plain :disabled="hasPendingChange" @click="openChangeDialog">申请更换项目</el-button>
+          <span v-if="hasPendingChange" class="meta">已提交更换申请，等待老师审批，期间不能重复提交</span>
+        </div>
+        <el-table v-if="myChangeRequests.length" :data="myChangeRequests" stripe size="small" style="width:100%; margin-top:14px">
+          <el-table-column label="申请时间" width="150">
+            <template #default="{ row }">{{ fmtTime(row.created_at) }}</template>
+          </el-table-column>
+          <el-table-column label="原项目 → 目标项目" min-width="220">
+            <template #default="{ row }">{{ row.from_project_title }} → {{ row.to_project_title }}</template>
+          </el-table-column>
+          <el-table-column prop="reason" label="理由" min-width="140" />
+          <el-table-column label="状态" width="90">
+            <template #default="{ row }"><el-tag size="small" :type="changeStatusType(row.status)">{{ changeStatusLabel(row.status) }}</el-tag></template>
+          </el-table-column>
+          <el-table-column label="老师备注" min-width="120">
+            <template #default="{ row }">{{ row.review_note || '—' }}</template>
+          </el-table-column>
+        </el-table>
+      </el-card>
+
+      <!-- 阶段一：设计方案（进行中全量显示；确认完成进入后续阶段后默认折叠，
+           只留摘要行+展开按钮，且 AI 建议不再渲染——后端数据保留，仅前端不显示） -->
       <el-card v-if="record" class="block" shadow="never">
         <template #header>
           <b>第二步 · 项目系统设计方案</b>
           <el-tag v-if="record.stage !== 'design'" size="small" type="success" class="head-tag">已确认</el-tag>
+          <el-button v-if="record.stage !== 'design'" link type="primary" size="small" class="head-toggle"
+            @click="designExpanded = !designExpanded">{{ designExpanded ? '收起' : '展开' }}</el-button>
         </template>
         <template v-if="record.stage === 'design'">
           <el-input v-model="designText" type="textarea" :rows="10"
             placeholder="写明主控选型、模块划分、接口与供电、预期指标……" />
+          <el-form label-width="86px" class="block-sm">
+            <el-form-item label="方案文件">
+              <UploadField v-model="designFileUrl" accept=".md,.pdf,.doc,.docx" tip="可选：上传 .md / .pdf / .doc / .docx 方案文档（文本作正文/摘要，文件作成果存档）" />
+            </el-form-item>
+          </el-form>
+          <p v-if="designFileUrl" class="meta">已上传方案文件：<a :href="designFileUrl" target="_blank">{{ fileName(designFileUrl) }}</a>（重新上传或修改地址后点「提交/更新方案」生效）</p>
           <div class="actions">
             <el-button type="primary" :loading="saving" @click="submitDesign">提交/更新方案</el-button>
             <el-button :loading="reviewing" @click="reviewDesign">AI 检测</el-button>
             <el-button type="success" :disabled="!record.design_text" @click="confirmDesign">确认无误，进入下一阶段</el-button>
           </div>
+          <FeedbackView v-if="record.design_feedback" :feedback="record.design_feedback" :source="record.design_source" kind="design" />
         </template>
-        <template v-else>
+        <!-- 已完成态：默认折叠（只显示下方摘要行）；展开仅查看方案正文与文件，不再显示 AI 建议 -->
+        <template v-else-if="designExpanded">
           <p class="readonly-text">{{ record.design_text }}</p>
+          <p v-if="record.design_file_url" class="meta">方案文件：<a :href="record.design_file_url" target="_blank">{{ fileName(record.design_file_url) }}</a></p>
         </template>
-        <FeedbackView v-if="record.design_feedback" :feedback="record.design_feedback" :source="record.design_source" kind="design" />
+        <p v-else class="meta">设计方案已确认，当前处于后续阶段；AI 建议不再展示，点右上角「展开」可查看已提交的方案内容与文件。</p>
       </el-card>
 
       <!-- 阶段二：电路与程序 -->
@@ -210,6 +283,7 @@
         <p><b>{{ detailRecord.student_name }}</b> · {{ detailRecord.project_title }} · 阶段：{{ stageLabel(detailRecord.stage) }}</p>
         <h4>设计方案</h4>
         <p class="readonly-text">{{ detailRecord.design_text || '（未提交）' }}</p>
+        <p v-if="detailRecord.design_file_url" class="meta">方案文件：<a :href="detailRecord.design_file_url" target="_blank">{{ fileName(detailRecord.design_file_url) }}</a></p>
         <FeedbackView v-if="detailRecord.design_feedback" :feedback="detailRecord.design_feedback" :source="detailRecord.design_source" kind="design" />
         <h4>电路与程序</h4>
         <p class="meta" v-if="detailRecord.circuit_netlist_url">
@@ -234,6 +308,27 @@
       <template #footer>
         <el-button @click="scoreVisible = false">取消</el-button>
         <el-button type="primary" @click="saveScore">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 更换申请弹窗（学生） -->
+    <el-dialog v-model="changeVisible" title="申请更换项目" width="min(520px, 94vw)">
+      <el-form label-width="86px">
+        <el-form-item label="当前项目"><span>{{ record?.project_title }}</span></el-form-item>
+        <el-form-item label="目标项目">
+          <el-select v-model="changeForm.to_project_id" placeholder="请选择目标项目" style="width:100%">
+            <el-option v-for="p in changeOptions" :key="p.id" :label="p.title" :value="p.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="更换理由">
+          <el-input v-model="changeForm.reason" type="textarea" :rows="3" placeholder="请说明更换理由（必填）" />
+        </el-form-item>
+      </el-form>
+      <el-alert type="warning" :closable="false"
+        title="申请提交后须等待老师审批；批准后项目切换、阶段重置回设计方案阶段，当前各阶段内容将被清空（留痕可查）。" />
+      <template #footer>
+        <el-button @click="changeVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submitChangeRequest">提交申请</el-button>
       </template>
     </el-dialog>
   </div>
@@ -264,6 +359,8 @@ const teacherTab = ref('projects')
 const records = ref([])
 
 const designText = ref('')
+const designFileUrl = ref('')
+const designExpanded = ref(false) // 方案阶段完成后的折叠态：默认收起，展开仅看方案内容（不含 AI 建议）
 const implForm = reactive({ circuit_preview_url: '', circuit_source_url: '', circuit_netlist_url: '', circuit_desc: '', code_text: '' })
 const finalFiles = ref([])
 const finalNote = ref('')
@@ -280,13 +377,29 @@ const stepActive = computed(() => {
 function stageLabel(s) {
   return { design: '设计方案', implement: '电路与程序', final: '待提交作品', done: '已完成' }[s] || s
 }
+function changeStatusLabel(s) {
+  return { pending: '待审批', approved: '已批准', rejected: '已驳回' }[s] || s
+}
+function changeStatusType(s) {
+  return { pending: 'warning', approved: 'success', rejected: 'danger' }[s] || 'info'
+}
 function levelType(l) { return l === 'A级' ? 'danger' : l === 'B级' ? 'warning' : 'success' }
 function fmtTime(t) { return t ? String(t).replace('T', ' ').slice(0, 16) : '' }
 function fileName(u) { return (u || '').split('/').pop() }
 
+// ---------- 更换申请（学生提交/查看，老师审批） ----------
+const myChangeRequests = ref([])
+const changeRequests = ref([])
+const changeVisible = ref(false)
+const changeForm = reactive({ to_project_id: null, reason: '' })
+const selectedProject = computed(() => projects.value.find((p) => p.id === record.value?.project_id) || null)
+const hasPendingChange = computed(() => myChangeRequests.value.some((q) => q.status === 'pending'))
+const changeOptions = computed(() => projects.value.filter((p) => p.id !== record.value?.project_id))
+
 function syncFromRecord() {
   if (!record.value) return
   designText.value = record.value.design_text || ''
+  designFileUrl.value = record.value.design_file_url || ''
   Object.assign(implForm, {
     circuit_preview_url: record.value.circuit_preview_url || '',
     circuit_source_url: record.value.circuit_source_url || '',
@@ -310,12 +423,14 @@ async function loadAll() {
         const res = await practiceApi.courseRecords(courseId)
         records.value = res.items || []
         isTeacher.value = true
+        try { changeRequests.value = (await practiceApi.listChangeRequests()).items || [] } catch { changeRequests.value = [] }
       } catch { isTeacher.value = false }
     }
     try { projects.value = (await practiceApi.listProjects(courseId)).items || [] } catch { projects.value = [] }
     if (!isTeacher.value) {
       record.value = (await practiceApi.myRecord(courseId)).record
       syncFromRecord()
+      try { myChangeRequests.value = (await practiceApi.listChangeRequests()).items || [] } catch { myChangeRequests.value = [] }
     }
   } catch (e) {
     loadError.value = e?.response?.data?.detail || '加载失败，请稍后重试'
@@ -330,6 +445,12 @@ async function refreshStudent() {
 }
 
 async function selectProject(p) {
+  // 选定即锁定：先弹确认窗讲清规则，确认后才真正调用选定接口
+  try {
+    await ElMessageBox.confirm(
+      `选定「${p.title}」后不可直接更改；如需更换项目，须向老师提交更换申请并经审批通过后才能生效。确认选定此项目？`,
+      '选定项目确认', { type: 'warning', confirmButtonText: '确认选定', cancelButtonText: '再想想' })
+  } catch { return }
   try {
     record.value = await practiceApi.selectProject(p.id)
     syncFromRecord()
@@ -339,11 +460,35 @@ async function selectProject(p) {
   }
 }
 
+function openChangeDialog() {
+  changeForm.to_project_id = null
+  changeForm.reason = ''
+  changeVisible.value = true
+}
+
+async function submitChangeRequest() {
+  if (!changeForm.to_project_id) return ElMessage.warning('请选择目标项目')
+  if (!changeForm.reason.trim()) return ElMessage.warning('请填写更换理由')
+  saving.value = true
+  try {
+    await practiceApi.createChangeRequest(record.value.id, {
+      to_project_id: changeForm.to_project_id, reason: changeForm.reason.trim()
+    })
+    changeVisible.value = false
+    myChangeRequests.value = (await practiceApi.listChangeRequests()).items || []
+    ElMessage.success('更换申请已提交，等待老师审批')
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.detail || '提交失败')
+  } finally { saving.value = false }
+}
+
 async function submitDesign() {
   if (!designText.value.trim()) return ElMessage.warning('方案内容不能为空')
   saving.value = true
-  try { record.value = await practiceApi.submitDesign(record.value.id, designText.value); ElMessage.success('方案已提交') }
-  finally { saving.value = false }
+  try {
+    record.value = await practiceApi.submitDesign(record.value.id, designText.value, designFileUrl.value || null)
+    ElMessage.success('方案已提交')
+  } finally { saving.value = false }
 }
 
 async function reviewDesign() {
@@ -444,6 +589,41 @@ async function saveScore() {
   ElMessage.success('评分已保存')
 }
 
+// ---------- 老师：更换申请审批 ----------
+async function refreshTeacherChanges() {
+  changeRequests.value = (await practiceApi.listChangeRequests()).items || []
+  records.value = (await practiceApi.courseRecords(courseId)).items || []
+}
+async function approveChange(row) {
+  try {
+    await ElMessageBox.confirm(
+      `批准 ${row.student_name} 的更换申请（${row.from_project_title} → ${row.to_project_title}）？批准后其实训阶段将重置回设计方案阶段、进度回到 10。`,
+      '审批确认', { type: 'warning', confirmButtonText: '批准', cancelButtonText: '取消' })
+  } catch { return }
+  try {
+    await practiceApi.reviewChangeRequest(row.id, { approved: true })
+    await refreshTeacherChanges()
+    ElMessage.success('已批准，学生项目已切换并重置阶段')
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.detail || '审批失败')
+  }
+}
+async function rejectChange(row) {
+  let note = ''
+  try {
+    const res = await ElMessageBox.prompt('可填写驳回备注（可选），将展示给学生。', '驳回更换申请',
+      { confirmButtonText: '驳回', cancelButtonText: '取消', inputPlaceholder: '驳回理由或建议' })
+    note = (res.value || '').trim()
+  } catch { return }
+  try {
+    await practiceApi.reviewChangeRequest(row.id, { approved: false, note: note || null })
+    await refreshTeacherChanges()
+    ElMessage.success('已驳回，学生项目与进度保持不变')
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.detail || '审批失败')
+  }
+}
+
 onMounted(loadAll)
 </script>
 
@@ -463,6 +643,7 @@ onMounted(loadAll)
 .actions { margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap; }
 .readonly-text { white-space: pre-wrap; line-height: 1.8; }
 .head-tag { margin-left: 10px; }
+.head-toggle { float: right; }
 .code-input :deep(textarea) { font-family: Consolas, Menlo, monospace; }
 .code-view { font-family: Consolas, Menlo, monospace; white-space: pre-wrap; }
 .file-list { list-style: none; padding: 0; margin: 10px 0; }

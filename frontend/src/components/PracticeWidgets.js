@@ -36,6 +36,10 @@ export const FeedbackView = defineComponent({
         fb.verdict ? h(ElTag, { size: 'small', type: 'warning' }, () => fb.verdict) : null
       ]))
       if (fb.summary) nodes.push(h('p', { style: 'line-height:1.8' }, fb.summary))
+      if (fb.design_file) {
+        nodes.push(h('p', { style: 'color:var(--el-text-color-secondary);font-size:13px' },
+          `方案文件：${fb.design_file.note || ''}`))
+      }
       if (Array.isArray(fb.checks)) {
         nodes.push(h('ul', { style: 'margin:6px 0;padding-left:18px;line-height:1.9' }, fb.checks.map((c) =>
           h('li', {}, [

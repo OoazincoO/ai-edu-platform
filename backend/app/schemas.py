@@ -537,8 +537,10 @@ class PracticeProjectIn(BaseModel):
 
 
 class PracticeDesignIn(BaseModel):
-    """设计方案提交请求：方案正文文本。"""
+    """设计方案提交请求：方案正文文本 + 可选方案文件地址（.md/.pdf/.doc/.docx，
+    经 /api/uploads/practice 上传后回填，与文本并存）。"""
     design_text: str = Field(min_length=1, max_length=20000)
+    design_file_url: Optional[str] = Field(default=None, max_length=500)
 
 
 class PracticeImplementIn(BaseModel):
@@ -560,6 +562,18 @@ class PracticeScoreIn(BaseModel):
     """教师评分请求：最终作品得分（0-100）与评语。"""
     score: int = Field(ge=0, le=100)
     comment: Optional[str] = None
+
+
+class PracticeChangeRequestIn(BaseModel):
+    """提交实训项目更换申请请求：目标项目 + 更换理由（必填）。"""
+    to_project_id: int
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class PracticeChangeReviewIn(BaseModel):
+    """教师审批实训项目更换申请请求：是否批准 + 审批备注（驳回时建议填写）。"""
+    approved: bool
+    note: Optional[str] = Field(default=None, max_length=1000)
 
 
 # ================= 课程兑换码（redeem） =================

@@ -466,6 +466,7 @@ class PracticeRecord(Base):
     project_id = Column(Integer, ForeignKey("edu_practice_project.id"), nullable=True)  # 选定的项目
     stage = Column(String(20), nullable=False, default="design")  # design/implement/final/done
     design_text = Column(Text)  # 设计方案正文
+    design_file_url = Column(String(500))  # 设计方案文件地址（可选，.md/.pdf/.doc/.docx，与文本并存：文本作正文/摘要、文件作成果存档）
     design_feedback = Column(Text)  # 最近一次方案 AI 检测意见（JSON 文本）
     design_source = Column(String(20))  # 方案检测来源：llm / rule-mock
     design_confirmed_at = Column(DateTime, nullable=True)  # 学生确认方案无误的时间
@@ -486,6 +487,30 @@ class PracticeRecord(Base):
     updated_at = Column(DateTime, default=now, onupdate=now)  # 最近更新时间
     project = relationship("PracticeProject")  # 选定项目对象
     student = relationship("User")  # 学生对象
+
+
+class PracticeChangeRequest(Base):
+    """实训项目更换申请（实训课模块）：项目选定即锁定（决策 5），学生不可
+    直接改选；如需更换须提交本申请、由任课老师审批。申请本身不改变实训
+    记录任何状态；批准时才把 record.project_id 切到目标项目并把阶段重置
+    回 design（旧阶段提交只保留在 record.history 留痕里）；驳回则一切不动。
+    同一记录同时只允许一条 pending 申请（接口层校验）。"""
+    __tablename__ = "edu_practice_change_request"
+    id = Column(Integer, primary_key=True)  # 主键
+    record_id = Column(Integer, ForeignKey("edu_practice_record.id"), nullable=False, index=True)  # 所属实训记录
+    student_id = Column(Integer, ForeignKey("edu_user.id"), nullable=False, index=True)  # 申请人（学生账号）
+    from_project_id = Column(Integer, ForeignKey("edu_practice_project.id"), nullable=True)  # 申请时的原项目（快照）
+    to_project_id = Column(Integer, ForeignKey("edu_practice_project.id"), nullable=False)  # 目标项目
+    reason = Column(Text, nullable=False)  # 更换理由（学生必填）
+    status = Column(String(20), nullable=False, default="pending")  # pending 待审批 / approved 已批准 / rejected 已驳回
+    reviewed_by = Column(Integer, ForeignKey("edu_user.id"), nullable=True)  # 审批人账号（任课老师/admin）
+    review_note = Column(Text)  # 审批备注（驳回时建议填写）
+    created_at = Column(DateTime, default=now)  # 申请时间
+    reviewed_at = Column(DateTime, nullable=True)  # 审批时间
+    record = relationship("PracticeRecord")  # 所属实训记录对象
+    student = relationship("User", foreign_keys=[student_id])  # 申请人对象
+    from_project = relationship("PracticeProject", foreign_keys=[from_project_id])  # 原项目对象
+    to_project = relationship("PracticeProject", foreign_keys=[to_project_id])  # 目标项目对象
 
 
 class CourseRedeemCode(Base):

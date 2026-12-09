@@ -5,6 +5,9 @@
 AI 检测只给增修意见、永不拦截（决策 2）：每阶段由学生本人点「确认无误」
 才推进；项目只能由任课老师建（决策 1）；电路提交为三件套——预览图 +
 EDA 源文件 + 网表文件，外加电路说明与 C 代码（决策 4）。
+项目选定即锁定（决策 5）：任何接口都不能直接改选；学生如需更换须提交
+更换申请（PracticeChangeRequest），由任课老师审批，批准时才切换项目并
+把阶段重置回 design，旧提交保留在 history 留痕里。
 AI 来源如实标注 source=llm / rule-mock，与全站口径一致。
 权限：学生只能操作本人记录（他人记录 404）；老师只能管自己名下课程。
 """
@@ -22,13 +25,14 @@ from sqlalchemy.orm import Session
 
 from .. import code_runner
 from ..database import get_db
-from ..models import (Course, LearnRecord, PracticeProject, PracticeRecord,
-                      User)
-from ..schemas import (PracticeDesignIn, PracticeFinalIn, PracticeImplementIn,
+from ..models import (Course, LearnRecord, PracticeChangeRequest,
+                      PracticeProject, PracticeRecord, User)
+from ..schemas import (PracticeChangeRequestIn, PracticeChangeReviewIn,
+                       PracticeDesignIn, PracticeFinalIn, PracticeImplementIn,
                        PracticeProjectIn, PracticeScoreIn)
 from ..security import get_current_user
 from .ai import _llm
-from .courses import assert_course_owner, get_course_or_404
+from .courses import assert_course_owner, get_course_or_404, my_teacher_profile
 from .teaching import check_course_visible
 from .uploads import UPLOAD_ROOT
 
@@ -61,15 +65,17 @@ def _progress_of(r: PracticeRecord) -> int:
     return 25 if r.design_text else 10
 
 
-def _sync_progress(db: Session, r: PracticeRecord):
-    """把阶段进度写回学习记录（只升不降；无学习记录时 select 已拦截，此处兜底跳过）。"""
+def _sync_progress(db: Session, r: PracticeRecord, force: bool = False):
+    """把阶段进度写回学习记录（默认只升不降；force=True 时按当前阶段强制写回，
+    供更换项目批准后的阶段重置用——进度须随阶段回落到 10；
+    无学习记录时 select 已拦截，此处兜底跳过）。"""
     rec = db.query(LearnRecord).filter(
         LearnRecord.user_id == r.student_id,
         LearnRecord.course_id == r.course_id).first()
     if not rec:
         return
     p = _progress_of(r)
-    if p > (rec.progress or 0):
+    if force or p > (rec.progress or 0):
         rec.progress = float(p)
     rec.status = "已完成" if (rec.progress or 0) >= 100 else "学习中"
 
@@ -88,6 +94,7 @@ def record_out(r: PracticeRecord) -> dict:
         "project_title": r.project.title if r.project else None,
         "stage": r.stage,
         "design_text": r.design_text,
+        "design_file_url": r.design_file_url,
         "design_feedback": _loads(r.design_feedback),
         "design_source": r.design_source,
         "design_confirmed_at": r.design_confirmed_at,
@@ -198,6 +205,11 @@ def delete_project(pid: int, user: User = Depends(get_current_user),
     _assert_practice_course(db, user, p.course_id)
     if db.query(PracticeRecord).filter(PracticeRecord.project_id == pid).first():
         raise HTTPException(status_code=400, detail="已有学生选定该项目，不能删除")
+    if db.query(PracticeChangeRequest).filter(
+            PracticeChangeRequest.to_project_id == pid,
+            PracticeChangeRequest.status == "pending").first():
+        raise HTTPException(status_code=400,
+                            detail="该项目是待审批更换申请的目标项目，不能删除")
     db.delete(p)
     db.commit()
     return {"ok": True}
@@ -206,7 +218,9 @@ def delete_project(pid: int, user: User = Depends(get_current_user),
 @router.post("/projects/{pid}/select", response_model=dict)
 def select_project(pid: int, user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
-    """学生选定项目：须已报名该课（有学习记录或已支付订单）；重复选返回已有记录。"""
+    """学生选定项目：须已报名该课（有学习记录或已支付订单）。
+    选定即锁定（决策 5）：已有记录时同项目重复选幂等返回；选其他项目一律
+    拒绝并提示走更换申请审批，本接口绝不直接改 project_id。"""
     if user.role != "student":
         raise HTTPException(status_code=403, detail="只有学生可以选实训项目")
     p = db.get(PracticeProject, pid)
@@ -220,14 +234,10 @@ def select_project(pid: int, user: User = Depends(get_current_user),
         PracticeRecord.student_id == user.id,
         PracticeRecord.course_id == p.course_id).first()
     if rec:
-        if rec.project_id != pid and rec.stage != "design":
-            raise HTTPException(status_code=400, detail="已进入后续阶段，不能更换项目")
         if rec.project_id != pid:
-            rec.project_id = pid
-            _history(rec, "select_project", p.title)
-            _sync_progress(db, rec)
-            db.commit()
-            db.refresh(rec)
+            raise HTTPException(
+                status_code=400,
+                detail="项目已选定并锁定，不能直接更改；如需更换，请提交更换申请，待老师审批通过后生效")
         return record_out(rec)
     rec = PracticeRecord(course_id=p.course_id, student_id=user.id,
                          project_id=pid, stage="design")
@@ -261,6 +271,7 @@ def submit_design(rid: int, body: PracticeDesignIn,
     if r.stage == "done":
         raise HTTPException(status_code=400, detail="实训已完成，不能再修改方案")
     r.design_text = body.design_text
+    r.design_file_url = body.design_file_url
     _history(r, "submit_design")
     _sync_progress(db, r)
     db.commit()
@@ -297,20 +308,64 @@ def _design_rule_feedback(text: str) -> dict:
     return {"summary": summary, "checks": checks, "suggestions": suggestions}
 
 
+def _extract_design_file(url: Optional[str]) -> dict:
+    """提取方案文件正文：.md/.txt 按文本直读，.pdf 用 pypdf，.docx 用
+    python-docx；.doc 老格式、文件缺失或解析失败一律如实降级
+    （parsed=False + 说明），绝不假装读过。路径映射与 _read_upload_text
+    一致：UPLOAD_ROOT/practice/<文件名>（防路径穿越，只取文件名部分）。"""
+    if not url:
+        return {"url": None, "parsed": False, "text": "", "note": ""}
+    path = UPLOAD_ROOT / "practice" / Path(url).name
+    ext = path.suffix.lower()
+    base = {"url": url, "parsed": False, "text": ""}
+    if not path.is_file():
+        return {**base, "note": "方案文件已存档，但文件不存在或已失效，未能解析正文"}
+    try:
+        if ext in (".md", ".txt"):
+            text = path.read_text(encoding="utf-8", errors="replace")
+        elif ext == ".pdf":
+            from pypdf import PdfReader
+            reader = PdfReader(str(path))
+            text = "\n".join((p.extract_text() or "") for p in reader.pages)
+        elif ext == ".docx":
+            import docx
+            document = docx.Document(str(path))
+            parts = [p.text for p in document.paragraphs]
+            for table in document.tables:
+                for row in table.rows:
+                    parts.extend(c.text for c in row.cells)
+            text = "\n".join(parts)
+        else:
+            return {**base,
+                    "note": "方案文件已存档，未能解析正文（.doc 老格式不支持正文提取）"}
+    except Exception:
+        return {**base, "note": "方案文件已存档，未能解析正文（文件读取或解析失败）"}
+    text = (text or "").strip()
+    if not text:
+        return {**base, "note": "方案文件已存档，未能解析正文（未提取到文本内容）"}
+    return {"url": url, "parsed": True, "text": text[:20000],
+            "note": "已读取方案文件正文并纳入本次检测"}
+
+
 @router.post("/records/{rid}/design/review", response_model=dict)
 def review_design(rid: int, user: User = Depends(get_current_user),
                   db: Session = Depends(get_db)):
     """方案 AI 检测：大模型可用时给总评+增修建议，否则规则清单核查；
+    有方案文件时尽量把文件正文一并纳入检测，解析不了则如实注明降级；
     意见仅供参考，不改变 stage（是否确认由学生拍板，决策 2）。"""
     r = _get_own_record_or_404(db, user, rid)
-    if not (r.design_text or "").strip():
+    if not (r.design_text or "").strip() and not r.design_file_url:
         raise HTTPException(status_code=400, detail="请先提交设计方案再进行 AI 检测")
+    file_info = _extract_design_file(r.design_file_url)
+    combined = (r.design_text or "").strip()
+    if file_info["parsed"]:
+        combined = (combined + "\n\n【方案文件正文】\n" + file_info["text"]).strip()
     project = db.get(PracticeProject, r.project_id) if r.project_id else None
     llm = _llm(
         "请评审一份单片机综合设计课程的学生项目设计方案，只输出 JSON。\n"
         f"项目：{project.title if project else '（未命名）'}\n"
         f"项目要求：{project.description if project else ''}\n"
-        f"学生方案：\n{r.design_text}\n"
+        f"学生方案：\n{combined}\n"
         "从主控选型、模块划分、接口与供电、预期指标四方面评审，"
         "给出 summary（总评）、verdict（基本可行 / 建议增修）、"
         "suggestions（增修建议，字符串数组，具体可执行）。",
@@ -320,8 +375,12 @@ def review_design(rid: int, user: User = Depends(get_current_user),
                     "suggestions": llm.get("suggestions") or []}
         source = "llm"
     else:
-        feedback = _design_rule_feedback(r.design_text)
+        feedback = _design_rule_feedback(combined)
         source = "rule-mock"
+    if r.design_file_url:
+        feedback["design_file"] = {"url": file_info["url"],
+                                   "parsed": file_info["parsed"],
+                                   "note": file_info["note"]}
     r.design_feedback = json.dumps(feedback, ensure_ascii=False)
     r.design_source = source
     _history(r, "design_review", source)
@@ -336,7 +395,7 @@ def confirm_design(rid: int, user: User = Depends(get_current_user),
     r = _get_own_record_or_404(db, user, rid)
     if r.stage != "design":
         raise HTTPException(status_code=400, detail="当前不在设计方案阶段")
-    if not (r.design_text or "").strip():
+    if not (r.design_text or "").strip() and not r.design_file_url:
         raise HTTPException(status_code=400, detail="请先提交设计方案")
     r.stage = "implement"
     r.design_confirmed_at = datetime.now()
@@ -573,3 +632,148 @@ def score_record(rid: int, body: PracticeScoreIn,
     db.commit()
     db.refresh(r)
     return record_out(r)
+
+
+# ---------------- 项目更换申请与审批（决策 5） ----------------
+
+def change_request_out(q: PracticeChangeRequest) -> dict:
+    """更换申请序列化：带出学生/原项目/目标项目名称与记录当前阶段，供两端展示。"""
+    r = q.record
+    return {
+        "id": q.id, "record_id": q.record_id,
+        "course_id": r.course_id if r else None,
+        "student_id": q.student_id,
+        "student_name": (q.student.nickname or q.student.username) if q.student else None,
+        "from_project_id": q.from_project_id,
+        "from_project_title": q.from_project.title if q.from_project else None,
+        "to_project_id": q.to_project_id,
+        "to_project_title": q.to_project.title if q.to_project else None,
+        "current_stage": r.stage if r else None,
+        "reason": q.reason, "status": q.status,
+        "reviewed_by": q.reviewed_by, "review_note": q.review_note,
+        "created_at": q.created_at, "reviewed_at": q.reviewed_at,
+    }
+
+
+@router.post("/records/{rid}/change-requests", response_model=dict)
+def create_change_request(rid: int, body: PracticeChangeRequestIn,
+                          user: User = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    """学生提交更换申请：只落申请、不改记录任何状态（决策 5）。
+    目标须为同课程其他项目；已有待审批申请时拒绝重复提交。"""
+    r = _get_own_record_or_404(db, user, rid)
+    if not r.project_id:
+        raise HTTPException(status_code=400, detail="尚未选定项目，无需申请更换")
+    target = db.get(PracticeProject, body.to_project_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="目标项目不存在")
+    if target.course_id != r.course_id:
+        raise HTTPException(status_code=400, detail="目标项目不属于本课程")
+    if target.id == r.project_id:
+        raise HTTPException(status_code=400, detail="目标项目与当前已选定项目相同")
+    pending = db.query(PracticeChangeRequest).filter(
+        PracticeChangeRequest.record_id == r.id,
+        PracticeChangeRequest.status == "pending").first()
+    if pending:
+        raise HTTPException(status_code=400,
+                            detail="已有一条待审批的更换申请，请等待老师审批")
+    q = PracticeChangeRequest(
+        record_id=r.id, student_id=user.id, from_project_id=r.project_id,
+        to_project_id=target.id, reason=body.reason.strip())
+    db.add(q)
+    _history(r, "change_project_request",
+             f"{r.project.title if r.project else ''} → {target.title}")
+    db.commit()
+    db.refresh(q)
+    return change_request_out(q)
+
+
+@router.get("/change-requests", response_model=dict)
+def list_change_requests(status: Optional[str] = None,
+                         user: User = Depends(get_current_user),
+                         db: Session = Depends(get_db)):
+    """更换申请列表：学生只看自己的；老师只看自己名下课程的；admin 看全部。
+    可按 status（pending/approved/rejected）过滤。"""
+    q = db.query(PracticeChangeRequest)
+    if user.role == "student":
+        q = q.filter(PracticeChangeRequest.student_id == user.id)
+    elif user.role == "teacher":
+        profile = my_teacher_profile(db, user)
+        if not profile:
+            return {"total": 0, "items": []}
+        course_ids = [cid for (cid,) in db.query(Course.id)
+                      .filter(Course.teacher_id == profile.id).all()]
+        rec_ids = [rid for (rid,) in db.query(PracticeRecord.id)
+                   .filter(PracticeRecord.course_id.in_(course_ids)).all()] \
+            if course_ids else []
+        q = q.filter(PracticeChangeRequest.record_id.in_(rec_ids))
+    if status:
+        q = q.filter(PracticeChangeRequest.status == status)
+    items = (q.order_by(PracticeChangeRequest.created_at.desc(),
+                         PracticeChangeRequest.id.desc()).all())
+    return {"total": len(items), "items": [change_request_out(x) for x in items]}
+
+
+def _reset_record_for_project_change(db: Session, r: PracticeRecord,
+                                     target: PracticeProject,
+                                     note: Optional[str]):
+    """批准更换时执行：切换项目、stage 重置回 design、清空方案/实现/作品各
+    阶段的当前提交与评审字段（含教师评分），进度强制写回 10；旧内容仅保留
+    在 history 留痕中，并追加一条更换记录。"""
+    old_title = r.project.title if r.project else "（无）"
+    r.project_id = target.id
+    r.stage = "design"
+    r.design_text = None
+    r.design_file_url = None
+    r.design_feedback = None
+    r.design_source = None
+    r.design_confirmed_at = None
+    r.circuit_preview_url = None
+    r.circuit_source_url = None
+    r.circuit_netlist_url = None
+    r.circuit_desc = None
+    r.code_text = None
+    r.impl_feedback = None
+    r.impl_source = None
+    r.impl_confirmed_at = None
+    r.final_files = None
+    r.final_note = None
+    r.teacher_score = None
+    r.teacher_comment = None
+    detail = f"{old_title} → {target.title}"
+    if note:
+        detail += f"；审批备注：{note}"
+    _history(r, "change_project_approved", detail)
+    _sync_progress(db, r, force=True)
+
+
+@router.post("/change-requests/{qid}/review", response_model=dict)
+def review_change_request(qid: int, body: PracticeChangeReviewIn,
+                          user: User = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    """老师审批更换申请：批准→切换项目并重置阶段；驳回→仅更新申请状态。
+    非 pending 不可重复审批；学生无权审批；非本课老师按归属口径拒绝。"""
+    q = db.get(PracticeChangeRequest, qid)
+    if not q:
+        raise HTTPException(status_code=404, detail="更换申请不存在")
+    if user.role == "student":
+        raise HTTPException(status_code=403, detail="学生不能审批更换申请")
+    r = _get_record_or_404(db, q.record_id)
+    assert_course_owner(db, user, get_course_or_404(db, r.course_id))
+    if q.status != "pending":
+        raise HTTPException(status_code=400, detail="该申请已处理，不能重复审批")
+    q.reviewed_by = user.id
+    q.review_note = body.note
+    q.reviewed_at = datetime.now()
+    if body.approved:
+        target = db.get(PracticeProject, q.to_project_id)
+        if not target:
+            raise HTTPException(status_code=400, detail="目标项目已不存在，无法批准")
+        q.status = "approved"
+        _reset_record_for_project_change(db, r, target, body.note)
+    else:
+        q.status = "rejected"
+        _history(r, "change_project_rejected", body.note)
+    db.commit()
+    db.refresh(q)
+    return change_request_out(q)

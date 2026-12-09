@@ -44,9 +44,11 @@ async def upload_cover(file: UploadFile = File(...), _user=Depends(manager_only)
 
 # ---------------- 实训课文件上传（电路三件套 / 作品文件） ----------------
 PRACTICE_DIR = UPLOAD_ROOT / "practice"
-# 预览图、EDA 源文件、网表与报告/代码类文件；.kicad_sch 是 KiCad 原理图后缀
+# 预览图、EDA 源文件、网表与报告/代码类文件；.kicad_sch 是 KiCad 原理图后缀；
+# 设计方案文件另支持 .md 与 Word 文档（.doc/.docx）
 PRACTICE_EXT = {".png", ".jpg", ".jpeg", ".pdf", ".zip", ".json", ".txt",
-                ".net", ".sch", ".kicad_sch", ".csv", ".xlsx", ".c", ".h"}
+                ".net", ".sch", ".kicad_sch", ".csv", ".xlsx", ".c", ".h",
+                ".md", ".doc", ".docx"}
 PRACTICE_MAX_BYTES = 20 * 1024 * 1024
 
 
@@ -60,7 +62,7 @@ async def upload_practice(file: UploadFile = File(...), _user=Depends(get_curren
     ext = Path(file.filename or "").suffix.lower()
     if ext not in PRACTICE_EXT:
         raise HTTPException(400, "不支持的文件类型，允许：图片 / pdf / zip / json / txt / "
-                                 "net / sch / kicad_sch / csv / xlsx / c / h")
+                                 "net / sch / kicad_sch / csv / xlsx / c / h / md / doc / docx")
     data = await file.read()
     if not data:
         raise HTTPException(400, "文件为空")
