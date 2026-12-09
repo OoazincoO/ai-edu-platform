@@ -90,7 +90,7 @@
       </el-tab-pane>
 
       <el-tab-pane label="课程知识评估" name="s-assess">
-        <p class="hint">学完一门课程的全部章节后，可生成 AI 课程知识评估：综合你的考试成绩、作业批改与章节完成情况，给出掌握度与薄弱点。</p>
+        <p class="hint">学完一门课程的全部章节后，可生成 AI 课程知识评估：综合你的考试成绩、作业批改、章节完成与实训表现（如有），给出掌握度与薄弱点。</p>
         <el-card v-for="c in filteredCourses" :key="c.course_id" class="assess-card" shadow="hover">
           <div class="assess-head">
             <b>{{ c.course_title || ('课程 ' + c.course_id) }}</b>
@@ -105,6 +105,24 @@
               <el-tag size="small" :type="assessments[c.course_id].source === 'llm' ? 'success' : 'info'">{{ assessments[c.course_id].source === 'llm' ? '真实大模型评估' : '规则评估' }}</el-tag>
             </div>
             <p>{{ assessments[c.course_id].summary }}</p>
+            <template v-if="assessments[c.course_id].sources?.practice">
+              <p class="src-line"><b>总分构成：</b>
+                考试 {{ srcText(assessments[c.course_id].sources.exam) }}（权重 {{ wpct(assessments[c.course_id].sources.exam.weight) }}） ·
+                作业 {{ srcText(assessments[c.course_id].sources.assignment) }}（权重 {{ wpct(assessments[c.course_id].sources.assignment.weight) }}） ·
+                章节完成 {{ assessments[c.course_id].sources.chapters.score }}%（权重 {{ wpct(assessments[c.course_id].sources.chapters.weight) }}） ·
+                实训 {{ assessments[c.course_id].sources.practice.score }} 分（权重 {{ wpct(assessments[c.course_id].sources.practice.weight) }}）
+              </p>
+              <div class="practice-box">
+                <p><b>实训表现</b>
+                  <el-tag size="small" :type="assessments[c.course_id].sources.practice.finished ? 'success' : 'warning'">{{ assessments[c.course_id].sources.practice.finished ? '已完成' : '进行中' }}</el-tag>
+                </p>
+                <p>项目：{{ assessments[c.course_id].sources.practice.project_title || '—' }} ·
+                  当前阶段：{{ assessments[c.course_id].sources.practice.stage_label }} ·
+                  进度：{{ assessments[c.course_id].sources.practice.progress }}%</p>
+                <p v-if="assessments[c.course_id].sources.practice.scored_by_teacher">教师评分：{{ assessments[c.course_id].sources.practice.teacher_score }} 分<span v-if="assessments[c.course_id].sources.practice.teacher_comment"> · 评语：{{ assessments[c.course_id].sources.practice.teacher_comment }}</span></p>
+                <p v-else>教师尚未评分，实训分按进度折算为 {{ assessments[c.course_id].sources.practice.score }} 分</p>
+              </div>
+            </template>
             <div v-for="cm in assessments[c.course_id].chapter_mastery" :key="cm.chapter" class="cm-row">
               <span class="cm-name">{{ cm.chapter }}</span>
               <el-progress :percentage="cm.score" :stroke-width="10" class="cm-bar" />
@@ -405,6 +423,8 @@ async function saveSubmit() {
 }
 
 /* ---------- 课程知识评估（学生） ---------- */
+function wpct(w) { return `${Math.round((w ?? 0) * 100)}%` }
+function srcText(s) { return s && typeof s.score === 'number' ? `${s.score} 分` : '暂无数据（不计入）' }
 async function genAssessment(c) {
   assessLoading.value = c.course_id
   try {
@@ -456,6 +476,9 @@ onMounted(async () => {
 .assess-head { display: flex; justify-content: space-between; align-items: center; }
 .assess-body { margin-top: 10px; }
 .assess-score .big { font-size: 30px; font-weight: 700; color: #0071e3; }
+.src-line { font-size: 13px; color: #606266; }
+.practice-box { background: #f5f7fa; border-radius: 6px; padding: 8px 12px; margin: 8px 0; font-size: 13px; }
+.practice-box p { margin: 4px 0; }
 .cm-row { display: flex; align-items: center; gap: 10px; margin: 4px 0; }
 .cm-name { width: 220px; font-size: 13px; color: #606266; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-bar { flex: 1; }

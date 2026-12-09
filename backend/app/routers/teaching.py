@@ -11,7 +11,8 @@
 2. 课程考试：教师组卷（单选/多选/判断，客观题）→ 学生作答 → 自动判分；
    题目答案不下发给未交卷学生。
 3. 课程知识评估：学生学完全部章节后，AI 依据其考试、作业与完成数据
-   生成掌握度评估（真实大模型优先，规则评估降级并如实标注来源）。
+   生成掌握度评估（真实大模型优先，规则评估降级并如实标注来源）；
+   学生在该课有实训记录时，实训表现作为第四来源纳入加权。
 """
 import json
 import re
@@ -25,7 +26,7 @@ from ..database import get_db
 from ..models import (Assignment, AssignmentSubmission, ChapterCompletion,
                       Course, CourseAssessment, CourseChapter, CourseOrder,
                       Exam, ExamAttempt, ExamQuestion, LearnRecord,
-                      Notification, User)
+                      Notification, PracticeRecord, User)
 from ..schemas import (AssignmentIn, AssignmentSubmitIn, ExamIn, ExamSubmitIn,
                        GradeIn, GradeSubmissionIn)
 from ..security import get_current_user
@@ -610,8 +611,55 @@ def list_attempts(eid: int, user: User = Depends(get_current_user),
 
 # ---------------- 课程知识评估 ----------------
 
+PRACTICE_STAGE_LABELS = {"design": "设计方案", "implement": "电路与程序",
+                         "final": "待提交作品", "done": "已完成"}
+
+
+def _practice_progress(rec: PracticeRecord) -> int:
+    """实训进度百分比：与 practice.py 的 _progress_of 同口径（里程碑
+    10/25/45/60/80/100）。practice 反向 import 本模块，不能直接引用，
+    故在此镜像实现，两处须同步修改。注意不能用 LearnRecord.progress——
+    它对普通学习按章节完成数折算，学完章节即 100，与实训进度无关。"""
+    if rec.stage == "done":
+        return 100
+    if rec.stage == "final":
+        return 80
+    if rec.stage == "implement":
+        return 60 if rec.circuit_netlist_url else 45
+    return 25 if rec.design_text else 10
+
+
+def _practice_source(db: Session, user: User, course: Course) -> Optional[dict]:
+    """学生在该课的实训来源明细：无实训记录返回 None（评估走原三来源）。
+    计分：教师已评分用教师评分，否则按实训进度百分比折算。"""
+    rec = db.query(PracticeRecord).filter(
+        PracticeRecord.student_id == user.id,
+        PracticeRecord.course_id == course.id).first()
+    if not rec:
+        return None
+    progress = _practice_progress(rec)
+    scored = rec.teacher_score is not None
+    return {
+        "score": rec.teacher_score if scored else progress,
+        "weight": 0.2,
+        "stage": rec.stage,
+        "stage_label": PRACTICE_STAGE_LABELS.get(rec.stage, rec.stage),
+        "progress": progress,
+        "teacher_score": rec.teacher_score,
+        "teacher_comment": rec.teacher_comment,
+        "scored_by_teacher": scored,
+        "design_confirmed": rec.design_confirmed_at is not None,
+        "impl_confirmed": rec.impl_confirmed_at is not None,
+        "finished": rec.stage == "done",
+        "project_title": rec.project.title if rec.project else None,
+    }
+
+
 def _assessment_rule(db: Session, user: User, course: Course) -> dict:
-    """规则评估：用真实学习数据折算掌握度（无大模型时的降级路径）。"""
+    """规则评估：用真实学习数据折算掌握度（无大模型时的降级路径）。
+    来源与权重：无实训记录时保持原三来源（考试 0.5 / 作业 0.3 / 章节 0.2）；
+    有实训记录时改四来源（考试 0.40 / 作业 0.25 / 章节 0.15 / 实训 0.20）。
+    考试/作业无数据时不计入、其余权重按既有约定等比归一（与旧行为一致）。"""
     chapters = (db.query(CourseChapter).filter(CourseChapter.course_id == course.id)
                 .order_by(CourseChapter.sort).all())
     done = {c.chapter_id for c in db.query(ChapterCompletion).filter(
@@ -632,13 +680,22 @@ def _assessment_rule(db: Session, user: User, course: Course) -> dict:
                     AssignmentSubmission.status == "已批改").all())
     assign_scores = [s.score / (db.get(Assignment, s.assignment_id).total_score or 100) * 100
                      for s in subs]
-    parts = []
-    if exam_scores:
-        parts.append((sum(exam_scores) / len(exam_scores), 0.5))
-    if assign_scores:
-        parts.append((sum(assign_scores) / len(assign_scores), 0.3))
+    practice = _practice_source(db, user, course)
+    if practice:
+        w_exam, w_assign, w_chapter = 0.40, 0.25, 0.15
+    else:
+        w_exam, w_assign, w_chapter = 0.5, 0.3, 0.2
+    exam_avg = (sum(exam_scores) / len(exam_scores)) if exam_scores else None
+    assign_avg = (sum(assign_scores) / len(assign_scores)) if assign_scores else None
     completion_rate = (len(done) / len(chapters) * 100) if chapters else 0
-    parts.append((completion_rate, 0.2))
+    parts = []
+    if exam_avg is not None:
+        parts.append((exam_avg, w_exam))
+    if assign_avg is not None:
+        parts.append((assign_avg, w_assign))
+    parts.append((completion_rate, w_chapter))
+    if practice:
+        parts.append((practice["score"], practice["weight"]))
     wsum = sum(w for _, w in parts) or 1
     mastery = round(sum(v * w for v, w in parts) / wsum)
     chapter_mastery = []
@@ -647,12 +704,22 @@ def _assessment_rule(db: Session, user: User, course: Course) -> dict:
         chapter_mastery.append({"chapter": ch.title,
                                 "score": round(base) if ch.id in done else round(base * 0.4)})
     weaknesses = [c["chapter"] for c in chapter_mastery if c["score"] < 60]
+    summary = (f"已完成全部 {len(chapters)} 章学习；考试均分 "
+               f"{round(exam_avg) if exam_avg is not None else '—'}，"
+               f"作业均分 {round(assign_avg) if assign_avg is not None else '—'}。")
+    if practice:
+        if practice["scored_by_teacher"]:
+            summary += (f"实训项目已推进至「{practice['stage_label']}」阶段"
+                        f"（进度 {practice['progress']}%），教师评分 "
+                        f"{practice['teacher_score']} 分。")
+        else:
+            summary += (f"实训项目已推进至「{practice['stage_label']}」阶段"
+                        f"（进度 {practice['progress']}%），教师尚未评分，"
+                        f"按进度折算 {practice['score']} 分。")
     return {
         "mastery_score": mastery,
         "level": "优秀" if mastery >= 85 else "良好" if mastery >= 70 else "待加强" if mastery >= 50 else "基础薄弱",
-        "summary": f"已完成全部 {len(chapters)} 章学习；考试均分 "
-                   f"{round(sum(exam_scores) / len(exam_scores)) if exam_scores else '—'}，"
-                   f"作业均分 {round(sum(assign_scores) / len(assign_scores)) if assign_scores else '—'}。",
+        "summary": summary,
         "chapter_mastery": chapter_mastery,
         "strengths": [c["chapter"] for c in chapter_mastery if c["score"] >= 80][:3],
         "weaknesses": weaknesses[:3],
@@ -662,6 +729,15 @@ def _assessment_rule(db: Session, user: User, course: Course) -> dict:
         "data_basis": {"exams_taken": len(exam_scores),
                        "assignments_graded": len(assign_scores),
                        "chapters_done": len(done), "chapters_total": len(chapters)},
+        "sources": {
+            "exam": {"score": round(exam_avg) if exam_avg is not None else None,
+                     "weight": w_exam, "count": len(exam_scores)},
+            "assignment": {"score": round(assign_avg) if assign_avg is not None else None,
+                           "weight": w_assign, "count": len(assign_scores)},
+            "chapters": {"score": round(completion_rate), "weight": w_chapter,
+                         "done": len(done), "total": len(chapters)},
+            "practice": practice,
+        },
     }
 
 
@@ -684,13 +760,28 @@ def generate_assessment(course_id: int, user: User = Depends(get_current_user),
     rule = _assessment_rule(db, user, course)
     result = rule
     basis = rule["data_basis"]
-    llm = _llm(
+    practice = rule["sources"]["practice"]
+    practice_txt = ""
+    if practice:
+        practice_txt = (
+            f"实训：项目《{practice['project_title'] or '未命名'}》，当前阶段 "
+            f"{practice['stage_label']}，进度 {practice['progress']}%，"
+            f"方案已确认 {'是' if practice['design_confirmed'] else '否'}，"
+            f"电路与程序已确认 {'是' if practice['impl_confirmed'] else '否'}，"
+            + (f"教师评分 {practice['teacher_score']} 分，教师评语："
+               f"{practice['teacher_comment'] or '无'}；"
+               if practice["scored_by_teacher"]
+               else "教师尚未评分，实训分按进度折算；"))
+    prompt = (
         "请评估学生对一门课程的掌握情况，只输出 JSON。\n"
         f"课程：{course.title}\n章节：{[c.title for c in chapters]}\n"
         f"数据：考试参与 {basis['exams_taken']} 场、已批改作业 {basis['assignments_graded']} 份、"
         f"规则评估掌握度 {rule['mastery_score']} 分。\n"
-        "给出 mastery_score(0-100)、level、summary、strengths、weaknesses、suggestions，"
-        "内容须与数据一致，不要编造未提供的信息。",
+        + (f"{practice_txt}\n" if practice_txt else "")
+        + "给出 mastery_score(0-100)、level、summary、strengths、weaknesses、suggestions，"
+        "内容须与数据一致，不要编造未提供的信息。")
+    llm = _llm(
+        prompt,
         {"mastery_score": "int", "level": "str", "summary": "str",
          "strengths": "list", "weaknesses": "list", "suggestions": "list"})
     if llm and isinstance(llm.get("mastery_score"), (int, float)):
