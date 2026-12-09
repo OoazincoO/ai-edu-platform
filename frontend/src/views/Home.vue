@@ -1,4 +1,4 @@
-<!-- 页面用途：平台首页（仪表盘布局）：顶部问候行 + KPI 数据条 + 主网格（左：今日待办/快捷入口，右：继续学习/错题本） + 精选课程 + 热门岗位 + AI 助手入口，数据全部来自现有课程/岗位/待办/错题接口 -->
+<!-- 页面用途：平台首页（仪表盘布局）：顶部问候行 + 主网格（左：今日待办/快捷入口，右：继续学习/错题本） + 精选课程 + 热门岗位 + AI 助手入口，数据全部来自现有课程/岗位/待办/错题接口 -->
 <template>
   <div class="page home">
     <!-- 顶部问候行：压缩为一行小标题，右侧保留课程搜索（提交后跳课程广场并带上关键词） -->
@@ -12,18 +12,6 @@
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
         <el-button class="hero-btn" @click="goSearch">搜索课程</el-button>
-      </div>
-    </section>
-
-    <!-- KPI 数据条（仅学生）：在学课程 / 待办事项 / 错题总数 / 整体学习进度，全部由现有接口汇总 -->
-    <section v-if="isStudent" class="kpi-row">
-      <div v-for="k in kpis" :key="k.key" class="kpi-tile">
-        <span class="kpi-bar" :style="{ background: k.color }"></span>
-        <span class="kpi-icon" :style="{ background: k.soft, color: k.color }"><el-icon :size="20"><component :is="k.icon" /></el-icon></span>
-        <span class="kpi-text">
-          <span class="kpi-num">{{ k.value }}</span>
-          <span class="kpi-label">{{ k.label }}</span>
-        </span>
       </div>
     </section>
 
@@ -222,19 +210,6 @@ const headSub = computed(() => {
   return todos.value.length ? `今天有 ${todos.value.length} 件事待处理` : '今天没有待办，保持自己的节奏'
 })
 
-// KPI 瓦片：在学课程数/待办数/错题数/平均进度，全部由下方三路接口汇总
-const avgProgress = computed(() => {
-  if (!learningRecords.value.length) return 0
-  const sum = learningRecords.value.reduce((s, r) => s + (r.progress || 0), 0)
-  return Math.round(sum / learningRecords.value.length)
-})
-const kpis = computed(() => [
-  { key: 'courses', label: '在学课程', value: learningRecords.value.length, icon: 'Reading', color: '#0071e3', soft: 'rgba(0, 113, 227, 0.1)' },
-  { key: 'todos', label: '待办事项', value: todos.value.length, icon: 'List', color: '#e6a23c', soft: 'rgba(230, 162, 60, 0.12)' },
-  { key: 'wrong', label: '错题总数', value: wrongTotal.value, icon: 'Notebook', color: '#f56c6c', soft: 'rgba(245, 108, 108, 0.1)' },
-  { key: 'progress', label: '整体学习进度', value: avgProgress.value + '%', icon: 'TrendCharts', color: '#67c23a', soft: 'rgba(103, 194, 58, 0.12)' }
-])
-
 function fmtTime(t) { return t ? String(t).replace('T', ' ').slice(0, 16) : '' }
 
 // 点待办跳「作业及考试」对应课程与页签（沿用 ?course_id=&tab= 约定）
@@ -299,20 +274,6 @@ onMounted(() => { load(); loadWorkbench() })
   border-radius: 999px; padding: 0 20px; box-shadow: none;
 }
 .hero-btn:hover { background: #0077ed; color: #fff; }
-/* KPI 数据条 */
-.kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 16px; }
-.kpi-tile {
-  position: relative; background: #fff; border: 1px solid #e3e3e6; border-radius: 16px;
-  padding: 14px 16px 14px 20px; display: flex; align-items: center; gap: 12px; overflow: hidden;
-}
-.kpi-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; }
-.kpi-icon {
-  width: 40px; height: 40px; border-radius: 11px; flex: none;
-  display: flex; align-items: center; justify-content: center;
-}
-.kpi-text { display: flex; flex-direction: column; }
-.kpi-num { font-size: 24px; font-weight: 700; line-height: 1.15; color: #1d1d1f; letter-spacing: -0.01em; }
-.kpi-label { font-size: 12.5px; color: #86868b; }
 /* 主网格 */
 .dash-grid { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 16px; margin-bottom: 42px; align-items: start; }
 .dash-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
@@ -418,13 +379,12 @@ onMounted(() => { load(); loadWorkbench() })
 .foot { text-align: center; color: #9aa1b5; font-size: 13px; margin: 6px 0 10px; }
 .foot-link { color: #0066cc; cursor: pointer; }
 .foot-link:hover { text-decoration: underline; }
-/* 响应式：窄屏主网格与 KPI 自动降列 */
+/* 响应式：窄屏主网格自动降列 */
 @media (max-width: 1080px) {
   .entry-row { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 960px) {
   .dash-grid { grid-template-columns: 1fr; }
-  .kpi-row { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 640px) {
   .salary-col { text-align: left; margin-top: 6px; }
