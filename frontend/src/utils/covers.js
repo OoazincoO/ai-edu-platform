@@ -8,7 +8,8 @@ const LOCAL_COVERS = {
   '华为云HCIA认证备考': '/covers/huawei-hcia.jpg',
   '机器学习导论': '/covers/ml-intro.jpg',
   '数据库系统原理': '/covers/database.jpg',
-  'Python编程基础': '/covers/python-basics.jpg'
+  'Python编程基础': '/covers/python-basics.jpg',
+  '单片机原理与应用综合设计': '/covers/mcu-practice.jpg'
 }
 
 // 返回课程应展示的封面图地址（可能为空串）

@@ -27,6 +27,7 @@
   --app-danger: #f56c6c;
   --app-danger-bg: #fff5f5;
   --app-shadow-pop: 0 14px 44px rgba(15, 23, 42, 0.28);
+  --app-last-chapter-bg: #fdf6ec;
 }
 
 /* ============ 深色（Brilliant 式近黑） ============ */
@@ -52,6 +53,7 @@ html.dark {
   --app-danger: #ff7a72;
   --app-danger-bg: rgba(255, 122, 114, 0.12);
   --app-shadow-pop: 0 14px 44px rgba(0, 0, 0, 0.55);
+  --app-last-chapter-bg: #2e2a1a;
 
   /* Element Plus 深色定制（覆盖 App.vue :root 的浅色定制与官方深色默认值，
      使文字/边框/填充与本站深色板对齐；主色仍为品牌蓝 #0071e3，
@@ -154,9 +156,20 @@ html.dark .status-pill.lock { background: var(--app-elevated); color: var(--app-
 html.dark .status-pill.ok { background: rgba(74, 222, 128, 0.14); color: #4ade80; }
 html.dark .reco h4 { color: #93c5fd; }
 html.dark .reco li { color: var(--app-text-2); }
-html.dark .el-table .last-chapter-row > td.el-table__cell { background: rgba(245, 158, 11, 0.1); }
+html.dark .el-table tr.last-chapter-row { background: #2e2a1a; }
+html.dark .el-table .last-chapter-row > td.el-table__cell { background: #2e2a1a; color: var(--app-text); }
 
 /* 课程广场 / 面试 / 其他零星 */
 html.dark .c-title { color: var(--app-text); }
 html.dark .hist-item:hover { background: var(--app-elevated); }
 html.dark .wave span { background: #5c5e66; }
+
+/* 通知：未读高亮块（原 #f0f7ff 浅蓝底在深色下压浅字看不清） */
+html.dark .item { border-top-color: var(--app-border-lighter); }
+html.dark .item.unread { background: rgba(0, 113, 227, 0.14); }
+html.dark .i-content { color: var(--app-text-2); }
+
+/* 社区：帖子行 hover 浅底（原 #fafafa）与分隔线、正文色 */
+html.dark .post { border-top-color: var(--app-border-lighter); }
+html.dark .post:hover { background: var(--app-hover-solid); }
+html.dark .p-content { color: var(--app-text-2); }

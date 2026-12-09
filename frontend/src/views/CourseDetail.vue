@@ -645,7 +645,7 @@ onMounted(() => { load(); loadTeachCounts() })
 .comment { border-top: 1px solid #ebeef5; padding: 10px 0; }
 .c-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .price { color: #f56c6c; font-size: 18px; }
-:deep(.last-chapter-row) { background: #fdf6ec; }
+:deep(.last-chapter-row) { background: var(--app-last-chapter-bg); }
 .progress-flex { display: flex; gap: 28px; flex-wrap: wrap; }
 .topo { flex: 1 1 500px; min-width: 290px; }
 .topo-svg { width: 100%; height: auto; display: block; }

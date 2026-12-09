@@ -1,4 +1,4 @@
-<!-- 页面用途：数字人 AI 面试，左侧为 SVG 数字人形象与面试历史，右侧按职位/方向开始 5 题面试、语音或文字作答并生成面试报告 -->
+<!-- 页面用途：数字人 AI 面试，左侧为数字人形象（插画双态：待机/说话）与面试历史，右侧按职位/方向开始 5 题面试、语音或文字作答并生成面试报告 -->
 <template>
   <div class="page">
     <el-alert :type="source === 'llm' ? 'success' : 'warning'" :closable="false" show-icon style="margin-bottom:12px"
@@ -9,26 +9,16 @@
       <el-col :xs="24" :sm="8">
         <el-card class="human-card">
           <div class="human-wrap" :class="{ speaking }">
-            <svg viewBox="0 0 200 210" class="human-svg" aria-label="数字人面试官">
-              <ellipse cx="100" cy="196" rx="62" ry="10" class="shadow" />
-              <path d="M100 118 c-34 0 -52 22 -56 52 l112 0 c-4 -30 -22 -52 -56 -52z" class="body" />
-              <rect x="88" y="98" width="24" height="24" rx="8" class="neck" />
-              <circle cx="100" cy="66" r="40" class="face" />
-              <path d="M60 62 c-2 -30 18 -44 40 -44 c22 0 42 14 40 44 c-8 -16 -14 -24 -40 -24 c-26 0 -32 8 -40 24z" class="hair" />
-              <circle cx="85" cy="64" r="4" class="eye" />
-              <circle cx="115" cy="64" r="4" class="eye" />
-              <path d="M76 50 q9 -6 18 0" class="brow" />
-              <path d="M106 50 q9 -6 18 0" class="brow" />
-              <ellipse cx="100" cy="86" rx="9" :ry="speaking ? 6 : 2.2" class="mouth" />
-              <circle cx="72" cy="80" r="5" class="blush" />
-              <circle cx="128" cy="80" r="5" class="blush" />
-            </svg>
+            <div class="human-frame">
+              <img src="/interviewer-idle.webp" class="human-img" alt="数字人面试官" />
+              <img src="/interviewer-speaking.webp" class="human-img overlay" :class="{ on: speaking }" alt="" aria-hidden="true" />
+            </div>
             <div class="wave" :class="{ active: speaking }">
               <span v-for="i in 5" :key="i" :style="{ animationDelay: (i * 0.09) + 's' }"></span>
             </div>
           </div>
           <p class="human-name">面试官 · 小智</p>
-          <p class="human-note">基础层数字人：CSS/SVG 形象 + 浏览器语音合成朗读，说话时有声波与口型动效。</p>
+          <p class="human-note">基础层数字人：扁平插画形象（待机/说话双态）+ 浏览器语音合成朗读，说话时有声波与口型动效。</p>
           <p class="human-note">增强层（付费数字人视频流 API）未接入，见后端 README 的 TODO 说明。</p>
           <el-divider />
           <div class="voice-row">
@@ -384,17 +374,12 @@ onBeforeUnmount(stopSpeaking)
 <style scoped>
 .human-card { text-align: center; }
 .human-wrap { position: relative; padding-top: 6px; }
-.human-svg { width: 150px; height: 158px; }
-.human-svg .face { fill: #ffe0bd; }
-.human-svg .hair { fill: #4a3728; }
-.human-svg .neck { fill: #f2c99a; }
-.human-svg .body { fill: #409eff; }
-.human-svg .eye { fill: #303133; }
-.human-svg .brow { fill: none; stroke: #4a3728; stroke-width: 2.4; stroke-linecap: round; }
-.human-svg .mouth { fill: #b3543f; transition: ry 0.15s; }
-.human-svg .blush { fill: #ffb59d; opacity: 0.55; }
-.human-svg .shadow { fill: #ebeef5; }
-.human-wrap.speaking .human-svg { animation: bob 0.9s ease-in-out infinite; }
+/* 数字人形象框：插画浅底图以圆角照片卡形式呈现，深/浅色下均以主题边框+阴影衔接卡面 */
+.human-frame { position: relative; width: 168px; height: 168px; margin: 0 auto; border-radius: 20px; overflow: hidden; border: 1px solid var(--app-border-light); box-shadow: 0 8px 22px rgba(15, 23, 42, 0.12); background: #e8eff7; }
+.human-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.human-img.overlay { opacity: 0; transition: opacity 0.18s ease-in-out; }
+.human-img.overlay.on { opacity: 1; }
+.human-wrap.speaking .human-frame { animation: bob 0.9s ease-in-out infinite; }
 @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 .wave { display: flex; gap: 4px; justify-content: center; align-items: flex-end; height: 22px; margin-top: 2px; }
 .wave span { width: 5px; height: 5px; border-radius: 3px; background: #c0c4cc; }
