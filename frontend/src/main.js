@@ -9,6 +9,7 @@ import './theme.css'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import App from './App.vue'
 import router from './router'
+import { installMotion } from './utils/motion'
 
 // 创建以 App 为根组件的 Vue 应用实例
 const app = createApp(App)
@@ -24,3 +25,5 @@ app.use(router)
 app.use(ElementPlus)
 // 将应用挂载到页面中 id 为 app 的元素上
 app.mount('#app')
+// 安装全站手感层（卡片入场弹簧 + 弹窗锚定缩放，见 utils/motion.js）
+installMotion()

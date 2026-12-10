@@ -173,3 +173,70 @@ html.dark .i-content { color: var(--app-text-2); }
 html.dark .post { border-top-color: var(--app-border-lighter); }
 html.dark .post:hover { background: var(--app-hover-solid); }
 html.dark .p-content { color: var(--app-text-2); }
+
+/* ============ 手感层（apple-design skill §1/§7/§14） ============
+   按下即反馈：pointer-down 瞬间缩小，不等松手（:active 即按下态）；
+   只动 transform，不引发布局抖动；输入框/文本域/禁用态排除。
+   菜单/弹窗：从触发点方向锚定缩放出现（进出同路，§7）。
+   减弱动效时全部降级为无缩放（§14）。 */
+
+/* 按钮与导航项按下反馈 */
+.el-button:not(.is-disabled):active,
+button:not(:disabled):active,
+.el-menu-item:active,
+.el-sub-menu__title:active,
+.brand:active,
+.icon-btn:active,
+.user-info:active {
+  transform: scale(0.97);
+}
+.el-button, .el-menu-item, .el-sub-menu__title, .brand, .icon-btn, .user-info {
+  transition: transform 0.1s ease-out, background-color 0.2s, color 0.2s, border-color 0.2s;
+}
+
+/* 可点击卡片按下反馈（覆盖 hover 位移，时长收紧到 100ms） */
+.course-card:active, .ai-card:active, .job-card:active,
+.entry-mini:active, .todo-item:active, .cont-row:active, .wrong-item:active {
+  transform: scale(0.985);
+  transition-duration: 0.1s;
+}
+
+/* 下拉菜单/弹出层：按弹出方向锚定原点，弹簧感缩放出现
+   （Element Plus 以 data-popper-placement 标注方向） */
+@keyframes app-pop-in {
+  from { opacity: 0; transform: scale(0.96) translateY(-3px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.el-popper {
+  animation: app-pop-in 0.18s cubic-bezier(0.2, 0.9, 0.25, 1.15);
+  transform-origin: top center;
+}
+.el-popper[data-popper-placement^="bottom-start"] { transform-origin: top left; }
+.el-popper[data-popper-placement^="bottom-end"] { transform-origin: top right; }
+.el-popper[data-popper-placement^="top"] { transform-origin: bottom center; }
+.el-popper[data-popper-placement^="top-start"] { transform-origin: bottom left; }
+.el-popper[data-popper-placement^="top-end"] { transform-origin: bottom right; }
+.el-popper[data-popper-placement^="left"] { transform-origin: center right; }
+.el-popper[data-popper-placement^="right"] { transform-origin: center left; }
+
+/* Dialog：从触发点锚定缩放出现（原点由 utils/motion.js 按最近按下位置设置，
+   未设置时默认中心）；关闭沿 Element Plus 自身淡出，不硬改库内过渡 */
+@keyframes app-dialog-in {
+  from { opacity: 0; transform: scale(0.94); }
+  to { opacity: 1; transform: scale(1); }
+}
+.el-dialog {
+  animation: app-dialog-in 0.24s cubic-bezier(0.2, 0.9, 0.25, 1.08);
+}
+
+/* 减弱动效：取消缩放类反馈与出现动画，保留颜色/透明度信息（§14） */
+@media (prefers-reduced-motion: reduce) {
+  .el-button:active, button:active, .el-menu-item:active,
+  .el-sub-menu__title:active, .brand:active, .icon-btn:active,
+  .user-info:active, .course-card:active, .ai-card:active,
+  .job-card:active, .entry-mini:active, .todo-item:active,
+  .cont-row:active, .wrong-item:active {
+    transform: none;
+  }
+  .el-popper, .el-dialog { animation: none; }
+}

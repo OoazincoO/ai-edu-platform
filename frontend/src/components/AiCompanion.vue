@@ -3,12 +3,20 @@
      传入（有课程时围绕本课答疑，无课程时走通用模式），回答标注来源 -->
 <template>
   <div class="companion">
-    <button v-if="!open" class="fab" @click="openPanel()">
-      <img class="fab-avatar" :src="moodSrc" alt="小艾" />
+    <!-- 悬浮球：可拖动（1:1 跟手），松手一律弹簧滑回右下角原位，
+         不吃释放速度、不停在别处（用户拍板规格）；轻点打开面板 -->
+    <button v-if="!open" ref="fabRef" class="fab" :style="fabStyle"
+      @pointerdown="onFabDown" @pointermove="onFabMove" @pointerup="onFabUp"
+      @pointercancel="onFabUp" @click="onFabClick">
+      <img class="fab-avatar" :src="moodSrc" alt="小艾" draggable="false" />
       <span class="fab-label">小艾伴学</span>
     </button>
-    <div v-else class="panel">
-      <div class="panel-head">
+    <!-- 对话面板：弹簧抽屉右进右出，标题栏/左缘可拖拽关闭 -->
+    <div v-else ref="panelRef" class="panel" :style="{ transform: `translateX(${panelX}px)` }">
+      <div class="panel-grab" @pointerdown="onPanelDown" @pointermove="onPanelMove"
+        @pointerup="onPanelUp" @pointercancel="onPanelUp"></div>
+      <div class="panel-head" @pointerdown="onPanelDown" @pointermove="onPanelMove"
+        @pointerup="onPanelUp" @pointercancel="onPanelUp">
         <div class="panel-head-left">
           <img class="panel-avatar" :src="moodSrc" alt="小艾" />
           <div class="panel-title-wrap">
@@ -16,7 +24,7 @@
             <span class="panel-sub">{{ titleText || '通用伴学模式' }}</span>
           </div>
         </div>
-        <button class="panel-close" @click="open = false">×</button>
+        <button class="panel-close" @click="closePanel()">×</button>
       </div>
       <div ref="bodyRef" class="panel-body">
         <div v-for="(m, i) in messages" :key="i" :class="['msg', m.role]">
@@ -49,6 +57,7 @@ import { ElMessage } from 'element-plus'
 import { aiApi, courseApi } from '../api'
 import { useAuthStore } from '../store/auth'
 import { onCompanionAsk } from '../utils/companionBus'
+import { Spring, project, rubberband } from '../utils/spring'
 
 // 课程上下文：由布局按路由推导传入；courseId 为空即通用模式（问答不带
 // course_id，后端走通用答疑）；courseTitle 可由父级直接给，未给且有课
@@ -105,10 +114,113 @@ watch(() => props.courseId, async () => {
   if (titleText.value) messages.value = [{ role: 'ai', content: greeting() }]
 })
 
-// 打开面板并滚到底部
-function openPanel() {
+// ===== 手感层（apple-design）：悬浮球拖拽回位 + 面板弹簧抽屉 =====
+const fabRef = ref(null)
+const panelRef = ref(null)
+// 悬浮球相对右下角原位的偏移（transform 位移，布局位置不动）
+const fabOffset = ref({ x: 0, y: 0 })
+const fabStyle = computed(() => ({
+  transform: `translate(${fabOffset.value.x}px, ${fabOffset.value.y}px)`
+}))
+// 面板水平位移：0=完全打开，面板宽+30=完全滑出右缘
+const panelX = ref(0)
+let panelWidth = 356
+
+const fabSpringX = new Spring(0).set(1, 0.4)
+const fabSpringY = new Spring(0).set(1, 0.4)
+fabSpringX.onUpdate = (x) => { fabOffset.value = { ...fabOffset.value, x } }
+fabSpringY.onUpdate = (y) => { fabOffset.value = { ...fabOffset.value, y } }
+const panelSpring = new Spring(0).set(0.8, 0.34)
+panelSpring.onUpdate = (x) => { panelX.value = x }
+
+// 悬浮球手势：按下抓住（打断回位弹簧，从当前画面位置接续，skill §3），
+// 1:1 跟手且尊重抓取点；位移小于阈值视为轻点打开面板；
+// 拖过阈值松手后完全忽略释放速度，ζ=1 弹簧滑回右下角原位、不回弹
+let fabGesture = null
+function onFabDown(e) {
+  fabSpringX.stop(); fabSpringY.stop()
+  fabGesture = {
+    id: e.pointerId, startX: e.clientX, startY: e.clientY,
+    baseX: fabOffset.value.x, baseY: fabOffset.value.y, dragged: false
+  }
+  fabRef.value?.setPointerCapture(e.pointerId)
+}
+function onFabMove(e) {
+  if (!fabGesture || e.pointerId !== fabGesture.id) return
+  const dx = e.clientX - fabGesture.startX
+  const dy = e.clientY - fabGesture.startY
+  if (Math.hypot(dx, dy) > 6) fabGesture.dragged = true
+  if (fabGesture.dragged) {
+    fabOffset.value = { x: fabGesture.baseX + dx, y: fabGesture.baseY + dy }
+  }
+}
+function onFabUp(e) {
+  if (!fabGesture || e.pointerId !== fabGesture.id) return
+  const dragged = fabGesture.dragged
+  fabGesture = null
+  if (!dragged) { openPanel(); return }
+  // 回右下角：初速度归零，甩多快都不飞
+  fabSpringX.x = fabOffset.value.x; fabSpringX.to(0, 0)
+  fabSpringY.x = fabOffset.value.y; fabSpringY.to(0, 0)
+}
+// 键盘 Enter/空格触发的 click（detail=0）同样打开面板；指针 click 已在 pointerup 处理
+function onFabClick(e) {
+  if (e.detail === 0) openPanel()
+}
+
+// 打开面板：从右缘弹簧滑入（ζ=0.8、response=0.34），并滚到底部
+async function openPanel() {
+  if (open.value) { scrollBottom(); return }
   open.value = true
+  await nextTick()
+  panelWidth = panelRef.value?.offsetWidth || 356
+  panelSpring.stop()
+  panelSpring.x = panelWidth + 30
+  panelX.value = panelSpring.x
+  panelSpring.onRest = null
+  panelSpring.to(0, 0)
   scrollBottom()
+}
+
+// 关闭面板：沿原路弹簧滑出右缘（进出同路，skill §7），落位后恢复悬浮球
+function closePanel(velocity = 0) {
+  panelSpring.onRest = () => { open.value = false; panelX.value = 0 }
+  panelSpring.x = panelX.value
+  panelSpring.to(panelWidth + 30, velocity)
+}
+
+// 面板拖拽关闭：标题栏/左缘抓住 1:1 跟手，向左越界橡皮筋阻力（skill §9），
+// 松手按惯性投影落点决定开/关并交接速度（skill §5/§6）
+let panelGesture = null
+function onPanelDown(e) {
+  if (e.target.closest('.panel-close')) return
+  panelSpring.stop()
+  panelGesture = {
+    id: e.pointerId, startX: e.clientX, baseX: panelX.value,
+    history: [{ x: e.clientX, t: performance.now() }]
+  }
+  e.currentTarget.setPointerCapture(e.pointerId)
+}
+function onPanelMove(e) {
+  if (!panelGesture || e.pointerId !== panelGesture.id) return
+  const raw = panelGesture.baseX + (e.clientX - panelGesture.startX)
+  panelX.value = raw < 0 ? -rubberband(-raw, panelWidth) : raw
+  panelGesture.history.push({ x: e.clientX, t: performance.now() })
+  if (panelGesture.history.length > 6) panelGesture.history.shift()
+}
+function onPanelUp(e) {
+  if (!panelGesture || e.pointerId !== panelGesture.id) return
+  const h = panelGesture.history
+  panelGesture = null
+  const dt = (h[h.length - 1].t - h[0].t) / 1000
+  const velocity = dt > 0 ? (h[h.length - 1].x - h[0].x) / dt : 0
+  const projected = panelX.value + project(velocity)
+  if (projected > panelWidth * 0.4) closePanel(velocity)
+  else {
+    panelSpring.onRest = null
+    panelSpring.x = panelX.value
+    panelSpring.to(0, velocity)
+  }
 }
 
 // 消息流滚到底（等 DOM 更新后执行）
@@ -155,17 +267,24 @@ onMounted(async () => {
   if (titleText.value && messages.value.length === 1) messages.value = [{ role: 'ai', content: greeting() }]
 })
 const offAsk = onCompanionAsk((text) => askWith(text))
-onUnmounted(() => { offAsk() })
+onUnmounted(() => {
+  offAsk()
+  fabSpringX.stop(); fabSpringY.stop(); panelSpring.stop()
+})
 </script>
 
 <style scoped>
 .companion { position: fixed; right: 22px; bottom: 22px; z-index: 2100; }
-.fab { display: flex; align-items: center; gap: 8px; border: none; cursor: pointer; border-radius: 999px; padding: 8px 16px 8px 8px; background: #0071e3; color: #fff; box-shadow: 0 8px 22px rgba(0, 113, 227, .35); font-size: 14px; }
+.fab { display: flex; align-items: center; gap: 8px; border: none; cursor: grab; border-radius: 999px; padding: 8px 16px 8px 8px; background: #0071e3; color: #fff; box-shadow: 0 8px 22px rgba(0, 113, 227, .35); font-size: 14px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.fab:active { cursor: grabbing; }
 .fab:hover { filter: brightness(1.08); }
 .fab-avatar { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; border: 2px solid rgba(255, 255, 255, .85); background: #fff; flex: none; }
 .fab-label { font-weight: 600; letter-spacing: 1px; }
-.panel { width: 356px; max-width: calc(100vw - 32px); height: 500px; max-height: calc(100vh - 110px); background: var(--app-card); border: 1px solid var(--app-border-light); border-radius: 16px; box-shadow: var(--app-shadow-pop); display: flex; flex-direction: column; overflow: hidden; }
-.panel-head { background: #0071e3; color: #fff; padding: 12px 16px; display: flex; align-items: flex-start; justify-content: space-between; }
+.panel { position: relative; width: 356px; max-width: calc(100vw - 32px); height: 500px; max-height: calc(100vh - 110px); background: var(--app-card); border: 1px solid var(--app-border-light); border-radius: 16px; box-shadow: var(--app-shadow-pop); display: flex; flex-direction: column; overflow: hidden; will-change: transform; }
+/* 左缘拖拽把手：抓住可把面板拖出关闭（标题栏同样可拖） */
+.panel-grab { position: absolute; left: 0; top: 0; bottom: 0; width: 10px; z-index: 2; cursor: grab; touch-action: none; }
+.panel-head { background: #0071e3; color: #fff; padding: 12px 16px; display: flex; align-items: flex-start; justify-content: space-between; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.panel-head:active { cursor: grabbing; }
 .panel-head-left { display: flex; gap: 10px; align-items: center; min-width: 0; }
 .panel-avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; object-position: 50% 12%; border: 2px solid rgba(255, 255, 255, .8); flex: none; }
 .panel-title-wrap { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
