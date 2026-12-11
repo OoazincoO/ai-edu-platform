@@ -226,13 +226,24 @@ def course_detail(course_id: int, db: Session = Depends(get_db),
     """课程详情：简介/目录/讲师/评分与评论列表 + 当前用户收藏与学习状态。
 
     接口：GET /api/courses/{course_id}
-    权限：公开；登录后（可选登录态）额外返回当前用户对本课的收藏状态
-    is_favorite 与学习记录 learn_record（数据范围限定当前用户）。
+    权限：上架课程公开；登录后（可选登录态）额外返回当前用户对本课的收藏状态
+    is_favorite 与学习记录 learn_record（数据范围限定当前用户）。下架课程只对
+    管理员、本课讲师与已有学习记录的学生可见，其余访问统一按不存在处理，
+    避免凭直达链接继续查看已下架课程的目录与内容地址。
     返回：{"course", "teacher", "chapters", "comments",
-    "is_favorite", "learn_record"}；课程不存在返回 404。
+    "is_favorite", "learn_record"}；课程不存在或下架后无权查看返回 404。
     付费课程未购时额外返回 content_locked=true 且章节的视频/文档地址为空。
+    teacher.user_id 是前端判断“本课讲师本人”的依据（教师工具/广播入口），
+    必须随详情一并下发。
     """
     c = get_course_or_404(db, course_id)
+    if c.status != 1:
+        is_owner = bool(user and c.teacher and c.teacher.user_id == user.id)
+        is_enrolled = bool(user and db.query(LearnRecord).filter(
+            LearnRecord.user_id == user.id,
+            LearnRecord.course_id == course_id).first())
+        if not (user and (user.role == "admin" or is_owner or is_enrolled)):
+            raise HTTPException(status_code=404, detail="课程不存在")
     comments = (db.query(Comment).filter(Comment.course_id == course_id)
                 .order_by(Comment.created_at.desc()).all())
     comment_out = []
@@ -242,7 +253,8 @@ def course_detail(course_id: int, db: Session = Depends(get_db),
         comment_out.append(o)
     result = {
         "course": course_out(c),
-        "teacher": ({"id": c.teacher.id, "name": c.teacher.name, "title": c.teacher.title,
+        "teacher": ({"id": c.teacher.id, "user_id": c.teacher.user_id,
+                     "name": c.teacher.name, "title": c.teacher.title,
                      "org": c.teacher.org, "bio": c.teacher.bio,
                      "avatar_url": c.teacher.avatar_url} if c.teacher else None),
         "chapters": [ChapterOut.model_validate(ch) for ch in c.chapters],

@@ -47,7 +47,7 @@ npm run dev
 
 ```bash
 cd backend
-python -m pytest tests/ -q   # 178 项
+python -m pytest tests/ -q   # 180 项
 ```
 
 ## 说明

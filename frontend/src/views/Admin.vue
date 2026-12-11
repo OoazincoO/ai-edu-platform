@@ -414,6 +414,9 @@ function onCoverError(err) {
 
 // 打开课程弹窗：编辑时先拉课程详情回填已有章节（含 id，保存时后端原地更新保留 id，审计#5），不传则初始化新建表单
 async function openCourse(row) {
+  // 讲师列表在页面挂载时异步加载；若用户抢先点「新建课程」，须先等列表回来，
+  // 否则教师的禁用讲师选择框会留空且无法补选，表单将一直无法保存。
+  if (!teachers.value.length) await loadTeachers()
   if (row) {
     const detail = await courseApi.detail(row.id)
     Object.assign(courseForm, {
